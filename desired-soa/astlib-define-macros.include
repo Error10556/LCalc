@@ -25,7 +25,7 @@
     namespace traits {                                             \
     template <>                                                    \
     struct lbnf_category_of<BNFC_ASTLIB_USER_NSPREFIX name> {      \
-        using value_t = BNFC_ASTLIB_USER_NSPREFIX cat;             \
+        using type = BNFC_ASTLIB_USER_NSPREFIX cat;                \
     };                                                             \
     template <>                                                    \
     struct lbnf_name<BNFC_ASTLIB_USER_NSPREFIX name> {             \
