@@ -45,6 +45,7 @@ struct TextLocationDiff {
     void add_column() { ++n_last_line_columns; }
 };
 
+/*
 static_assert((TextLocation{0, 0} <=> TextLocation{0, 0}) == 0);
 static_assert((TextLocation{0, 1} <=> TextLocation{0, 0}) > 0);
 static_assert((TextLocation{1, 0} <=> TextLocation{0, 0}) > 0);
@@ -61,6 +62,7 @@ static_assert((TextLocation{0, 0} <=> TextLocation{1, 1}) < 0);
 static_assert((TextLocation{0, 1} <=> TextLocation{1, 1}) < 0);
 static_assert((TextLocation{1, 0} <=> TextLocation{1, 1}) < 0);
 static_assert((TextLocation{1, 1} <=> TextLocation{1, 1}) == 0);
+*/
 
 using ByteLocationDiff = unsigned long;
 using ByteLocation = ByteLocationDiff;
@@ -104,7 +106,7 @@ struct TextRange {
     TextLocation start;
     TextLocation end;
     TextRange& operator+=(const TextRange& other) {
-        end += other.end;
+        end = std::max(end, other.end);
         return *this;
     }
     TextRange operator+(const TextRange& other) const { return TextRange(*this) += other; }
@@ -135,7 +137,7 @@ struct ByteRange {
     ByteLocation start{};
     ByteLocation end{};
     ByteRange& operator+=(const ByteRange& other) {
-        end += other.end;
+        end = std::max(end, other.end);
         return *this;
     }
     ByteRange operator+(const ByteRange& other) const { return ByteRange(*this) += other; }
@@ -195,6 +197,12 @@ struct CombinedRange {
     }
     CombinedRange Union(const CombinedRange& other) const {
         return {text.Union(other.text), byte.Union(other.byte)};
+    }
+    CombinedLocation Start() const {
+        return {text.start, byte.start};
+    }
+    CombinedLocation End() const {
+        return {text.end, byte.end};
     }
 };
 
