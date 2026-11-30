@@ -457,16 +457,16 @@ static constexpr bool pairwise_different_v = pairwise_different<Ts...>::value;
 
 template <size_t Index, class T, class... Ts>
 struct pack_index {
-    using value_t = pack_index<Index - 1, Ts...>::value_t;
+    using type = pack_index<Index - 1, Ts...>::type;
 };
 
 template <class T, class... Ts>
 struct pack_index<0ULL, T, Ts...> {
-    using value_t = T;
+    using type = T;
 };
 
 template <size_t Index, class... Ts>
-using pack_index_t = pack_index<Index, Ts...>::value_t;
+using pack_index_t = pack_index<Index, Ts...>::type;
 
 template <class T, class... Ts>
 struct pack_find {};
@@ -497,7 +497,7 @@ struct pack_of_types_index;
 
 template <size_t Index, class... Ts>
 struct pack_of_types_index<Index, pack_of_types<Ts...>> {
-    using value_t = pack_index<Index, Ts...>::value_t;
+    using type = pack_index<Index, Ts...>::type;
 };
 
 template <class T, class Pack>
@@ -523,7 +523,7 @@ template <class Pack>
 constexpr size_t pack_of_types_size_v = pack_of_types_size<Pack>::value;
 
 template <size_t Index, class... Ts>
-using pack_of_types_index_t = pack_of_types_index<Index, Ts...>::value_t;
+using pack_of_types_index_t = pack_of_types_index<Index, Ts...>::type;
 
 template <size_t Index, class... Packs>
 struct packs_mdindex {};
@@ -532,25 +532,25 @@ template <size_t Index, class... Ts, class... Packs>
 struct packs_mdindex<Index, pack_of_types<Ts...>, Packs...> {
 private:
     static constexpr size_t coef = (pack_of_types_size_v<Packs> * ...);
-    using rest_t = packs_mdindex<Index % coef, Packs...>::value_t;
+    using rest_t = packs_mdindex<Index % coef, Packs...>::type;
     template <class, class>
     struct Prepender {};
     template <class L, class... Rs>
     struct Prepender<L, pack_of_types<Rs...>> {
-        using value_t = pack_of_types<L, Rs...>;
+        using type = pack_of_types<L, Rs...>;
     };
 
 public:
-    using value_t = Prepender<pack_index_t<Index / coef, Ts...>, rest_t>::value_t;
+    using type = Prepender<pack_index_t<Index / coef, Ts...>, rest_t>::type;
 };
 
 template <size_t Index, class... Ts>
 struct packs_mdindex<Index, pack_of_types<Ts...>> {
-    using value_t = pack_of_types<pack_index_t<Index, Ts...>>;
+    using type = pack_of_types<pack_index_t<Index, Ts...>>;
 };
 
 template <size_t Index, class... Packs>
-using packs_mdindex_t = packs_mdindex<Index, Packs...>::value_t;
+using packs_mdindex_t = packs_mdindex<Index, Packs...>::type;
 
 template <class... Packs>
 struct concat_packs;
@@ -562,31 +562,31 @@ private:
     struct helper;
     template <class... Us>
     struct helper<pack_of_types<Us...>> {
-        using value_t = pack_of_types<Ts..., Us...>;
+        using type = pack_of_types<Ts..., Us...>;
     };
 
 public:
-    using value_t = helper<typename concat_packs<Packs...>::value_t>::value_t;
+    using type = helper<typename concat_packs<Packs...>::type>::type;
 };
 
 template <>
 struct concat_packs<> {
-    using value_t = pack_of_types<>;
+    using type = pack_of_types<>;
 };
 
 template <class... Packs>
-using concat_packs_t = concat_packs<Packs...>::value_t;
+using concat_packs_t = concat_packs<Packs...>::type;
 
 template <class Pack>
 struct pack_to_tuple;
 
 template <class... Ts>
 struct pack_to_tuple<pack_of_types<Ts...>> {
-    using value_t = std::tuple<Ts...>;
+    using type = std::tuple<Ts...>;
 };
 
 template <class Pack>
-using pack_to_tuple_t = pack_to_tuple<Pack>::value_t;
+using pack_to_tuple_t = pack_to_tuple<Pack>::type;
 
 template <size_t N, class T>
 struct repeat_pack {
@@ -595,28 +595,28 @@ private:
     struct helper;
     template <class... Ts>
     struct helper<pack_of_types<Ts...>> {
-        using value_t =
+        using type =
             std::conditional_t<N & 1, pack_of_types<T, Ts..., Ts...>, pack_of_types<Ts..., Ts...>>;
     };
 
 public:
-    using value_t = helper<typename repeat_pack<N / 2, T>::value_t>::value_t;
+    using type = helper<typename repeat_pack<N / 2, T>::type>::type;
 };
 template <class T>
 struct repeat_pack<0, T> {
-    using value_t = pack_of_types<>;
+    using type = pack_of_types<>;
 };
 template <class T>
 struct repeat_pack<1, T> {
-    using value_t = pack_of_types<T>;
+    using type = pack_of_types<T>;
 };
 template <class T>
 struct repeat_pack<2, T> {
-    using value_t = pack_of_types<T, T>;
+    using type = pack_of_types<T, T>;
 };
 
 template <size_t N, class T>
-using repeat_pack_t = repeat_pack<N, T>::value_t;
+using repeat_pack_t = repeat_pack<N, T>::type;
 
 }  // namespace detail
 
@@ -754,7 +754,7 @@ template <concepts::is_label TLabel>
 struct lbnf_category_of;
 
 template <concepts::is_label TLabel>
-using lbnf_category_of_t = lbnf_category_of<TLabel>::value_t;
+using lbnf_category_of_t = lbnf_category_of<TLabel>::type;
 
 template <concepts::is_label TLabel>
 struct type_tag_of {
@@ -774,7 +774,7 @@ template <concepts::is_array TArray>
 struct array_value;
 
 template <concepts::is_array TArray>
-using ast_array_value_t = array_value<TArray>::value_t;
+using ast_array_value_t = array_value<TArray>::type;
 
 template <concepts::is_node T>
 struct lbnf_coercion_level;
@@ -1133,7 +1133,7 @@ namespace detail {
 
 template <size_t Index, class... Ts>
 struct pack_of_types_index<Index, NodePtr<Ts...>> {
-    using value_t = pack_index<Index, Ts...>::value_t;
+    using type = pack_index<Index, Ts...>::type;
 };
 
 template <class T, class... Ts>
@@ -1150,21 +1150,21 @@ template <size_t Index, class... Ts, class... Packs>
 struct packs_mdindex<Index, NodePtr<Ts...>, Packs...> {
 private:
     static constexpr size_t coef = (pack_of_types_size_v<Packs> * ...);
-    using rest_t = packs_mdindex<Index % coef, Packs...>::value_t;
+    using rest_t = packs_mdindex<Index % coef, Packs...>::type;
     template <class, class>
     struct Prepender {};
     template <class L, class... Rs>
     struct Prepender<L, pack_of_types<Rs...>> {
-        using value_t = pack_of_types<L, Rs...>;
+        using type = pack_of_types<L, Rs...>;
     };
 
 public:
-    using value_t = Prepender<pack_index_t<Index / coef, Ts...>, rest_t>::value_t;
+    using type = Prepender<pack_index_t<Index / coef, Ts...>, rest_t>::type;
 };
 
 template <size_t Index, class... Ts>
 struct packs_mdindex<Index, NodePtr<Ts...>> {
-    using value_t = pack_of_types<pack_index_t<Index, Ts...>>;
+    using type = pack_of_types<pack_index_t<Index, Ts...>>;
 };
 
 template <concepts::is_node_ptr TPtr, concepts::is_ast TAst>
@@ -1172,12 +1172,12 @@ struct astptr_with_updated_annotations;
 
 template <class... Ts, concepts::is_ast TAst>
 struct astptr_with_updated_annotations<NodePtr<Ts...>, TAst> {
-    using value_t =
+    using type =
         NodePtr<decltype(std::declval<Ts>().update_annotations(std::declval<TAst&>()))...>;
 };
 
 template <concepts::is_node_ptr TPtr, concepts::is_ast TAst>
-using astptr_with_updated_annotations_t = astptr_with_updated_annotations<TPtr, TAst>::value_t;
+using astptr_with_updated_annotations_t = astptr_with_updated_annotations<TPtr, TAst>::type;
 
 }  // namespace detail
 
@@ -1372,13 +1372,20 @@ struct ast_class_type<Array<TAst, Item>> {
 };
 template <concepts::is_ast TAst, class T>
 struct array_value<Array<TAst, T>> {
-    using value_t = T;
+    using type = T;
 };
 template <concepts::is_ast TAst, class T>
 struct lbnf_name<Array<TAst, T>> {
 public:
     static constexpr std::string get_name() {
         return std::string("List") + lbnf_name<T>::get_name();
+    }
+};
+template <concepts::is_ast TAst, class T>
+struct lbnf_name<NodePtr<Array<TAst, T>>> {
+public:
+    static constexpr std::string get_name() {
+        return lbnf_name<Array<TAst, T>>::get_name();
     }
 };
 
@@ -2374,7 +2381,7 @@ template <concepts::is_label TLabel>
 struct label_pointer_fields;
 
 template <concepts::is_label TLabel>
-using label_pointer_fields_t = label_pointer_fields<TLabel>::value_t;
+using label_pointer_fields_t = label_pointer_fields<TLabel>::type;
 
 template <concepts::is_label TLabel>
 struct label_tuple_size;
