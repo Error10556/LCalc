@@ -1,8 +1,11 @@
 #pragma once
-#include <compare>
 #include <algorithm>
+#include <compare>
+#include <concepts>
 
-namespace ast::lib::locations {
+namespace ast::lib {
+
+namespace locations {
 
 // operator+ on *Diff, *Range, Dynamic*Annotation: NOT commutative; associative
 
@@ -104,9 +107,7 @@ struct TextRange {
         end += other.end;
         return *this;
     }
-    TextRange operator+(const TextRange& other) const {
-        return TextRange(*this) += other;
-    }
+    TextRange operator+(const TextRange& other) const { return TextRange(*this) += other; }
     constexpr bool operator<(const TextRange& other) const {
         return start <= other.start && end <= other.end && *this != other;
     }
@@ -124,9 +125,7 @@ struct TextRange {
     TextRange Intersection(const TextRange& other) const {
         return {std::max(start, other.start), std::min(end, other.end)};
     }
-    bool Contains(const TextRange& other) const {
-        return start <= other.start && other.end <= end;
-    }
+    bool Contains(const TextRange& other) const { return start <= other.start && other.end <= end; }
     TextRange Union(const TextRange& other) const {
         return {std::min(start, other.start), std::max(end, other.end)};
     }
@@ -139,9 +138,7 @@ struct ByteRange {
         end += other.end;
         return *this;
     }
-    ByteRange operator+(const ByteRange& other) const {
-        return ByteRange(*this) += other;
-    }
+    ByteRange operator+(const ByteRange& other) const { return ByteRange(*this) += other; }
     bool operator==(const ByteRange& other) const = default;
     bool operator!=(const ByteRange& other) const = default;
     constexpr bool operator<(const ByteRange& other) const {
@@ -159,9 +156,7 @@ struct ByteRange {
     ByteRange Intersection(const ByteRange& other) const {
         return {std::max(start, other.start), std::min(end, other.end)};
     }
-    bool Contains(const ByteRange& other) const {
-        return start <= other.start && other.end <= end;
-    }
+    bool Contains(const ByteRange& other) const { return start <= other.start && other.end <= end; }
     ByteRange Union(const ByteRange& other) const {
         return {std::min(start, other.start), std::max(end, other.end)};
     }
@@ -233,4 +228,190 @@ struct DynamicByteRangeAnnotation {
     }
 };
 
-}  // namespace ast::lib::locations
+}  // namespace locations
+
+namespace traits {
+
+enum class LocationStructCompleteness {
+    Start,
+    Range,
+    None,
+};
+
+enum class LocationStructMedium {
+    Text,
+    Byte,
+    Combined,
+    None,
+};
+
+template <class T>
+struct location_struct_traits {
+    static constexpr bool is_location_struct = false;
+    static constexpr LocationStructCompleteness completeness = LocationStructCompleteness::None;
+    static constexpr LocationStructMedium medium = LocationStructMedium::None;
+};
+
+template <>
+struct location_struct_traits<locations::TextLocation> {
+    static constexpr bool is_location_struct = true;
+    static constexpr LocationStructCompleteness completeness = LocationStructCompleteness::Start;
+    static constexpr LocationStructMedium medium = LocationStructMedium::Text;
+};
+
+template <>
+struct location_struct_traits<locations::ByteLocation> {
+    static constexpr bool is_location_struct = true;
+    static constexpr LocationStructCompleteness completeness = LocationStructCompleteness::Start;
+    static constexpr LocationStructMedium medium = LocationStructMedium::Byte;
+};
+
+template <>
+struct location_struct_traits<locations::CombinedLocation> {
+    static constexpr bool is_location_struct = true;
+    static constexpr LocationStructCompleteness completeness = LocationStructCompleteness::Start;
+    static constexpr LocationStructMedium medium = LocationStructMedium::Combined;
+};
+
+template <>
+struct location_struct_traits<locations::TextRange> {
+    static constexpr bool is_location_struct = true;
+    static constexpr LocationStructCompleteness completeness = LocationStructCompleteness::Range;
+    static constexpr LocationStructMedium medium = LocationStructMedium::Text;
+};
+
+template <>
+struct location_struct_traits<locations::ByteRange> {
+    static constexpr bool is_location_struct = true;
+    static constexpr LocationStructCompleteness completeness = LocationStructCompleteness::Range;
+    static constexpr LocationStructMedium medium = LocationStructMedium::Byte;
+};
+
+template <>
+struct location_struct_traits<locations::CombinedRange> {
+    static constexpr bool is_location_struct = true;
+    static constexpr LocationStructCompleteness completeness = LocationStructCompleteness::Range;
+    static constexpr LocationStructMedium medium = LocationStructMedium::Combined;
+};
+
+template <LocationStructCompleteness, LocationStructMedium>
+struct location_struct_with;
+
+template <>
+struct location_struct_with<LocationStructCompleteness::Start, LocationStructMedium::Text> {
+    using type = locations::TextLocation;
+};
+
+template <>
+struct location_struct_with<LocationStructCompleteness::Start, LocationStructMedium::Byte> {
+    using type = locations::ByteLocation;
+};
+
+template <>
+struct location_struct_with<LocationStructCompleteness::Start, LocationStructMedium::Combined> {
+    using type = locations::CombinedLocation;
+};
+
+template <>
+struct location_struct_with<LocationStructCompleteness::Range, LocationStructMedium::Text> {
+    using type = locations::TextRange;
+};
+
+template <>
+struct location_struct_with<LocationStructCompleteness::Range, LocationStructMedium::Byte> {
+    using type = locations::ByteRange;
+};
+
+template <>
+struct location_struct_with<LocationStructCompleteness::Range, LocationStructMedium::Combined> {
+    using type = locations::CombinedRange;
+};
+
+namespace {
+
+template <class T>
+constexpr LocationStructMedium location_medium_of_v = location_struct_traits<T>::medium;
+
+template <class T>
+constexpr LocationStructCompleteness location_completeness_of_v =
+    location_struct_traits<T>::completeness;
+
+}  // namespace
+
+}  // namespace traits
+
+namespace concepts {
+
+template <class T>
+concept is_location_struct = traits::location_struct_traits<T>::is_location_struct;
+
+}  // namespace concepts
+
+namespace locations {
+
+namespace {
+
+template <concepts::is_location_struct TInto, concepts::is_location_struct TFrom>
+constexpr inline TInto location_cast(const TFrom& loc) {
+    const auto& decombined = [&loc] {
+        if constexpr (traits::location_medium_of_v<TFrom> == traits::location_medium_of_v<TInto>)
+            return loc;
+        else {
+            static_assert(
+                traits::location_medium_of_v<TFrom> == traits::LocationStructMedium::Combined,
+                "Cannot location_cast into a different medium");
+            if constexpr (traits::location_medium_of_v<TInto> == traits::LocationStructMedium::Text)
+                return loc.text;
+            else
+                return loc.byte;
+        }
+    }();
+    if constexpr (traits::location_completeness_of_v<TFrom> ==
+                  traits::location_completeness_of_v<TInto>)
+        return decombined;
+    else {
+        static_assert(
+            traits::location_completeness_of_v<TFrom> == traits::LocationStructCompleteness::Range,
+            "Cannot location_cast from a position into a range");
+        if constexpr (traits::location_medium_of_v<TInto> == traits::LocationStructMedium::Combined)
+            return {decombined.text.start, decombined.byte.start};
+        else
+            return decombined.start;
+    }
+}
+
+/*
+static_assert(location_cast<TextLocation, TextLocation>({1, 2}) == TextLocation{1, 2});
+static_assert(location_cast<TextLocation, CombinedLocation>({{1, 2}, 3}) == TextLocation{1, 2});
+static_assert(location_cast<TextLocation, TextRange>({{1, 2}, {3, 4}}) == TextLocation{1, 2});
+static_assert(location_cast<TextLocation, CombinedRange>({{{1, 2}, {3, 4}}, {5, 6}}) ==
+              TextLocation{1, 2});
+
+static_assert(location_cast<ByteLocation, ByteLocation>(1) == ByteLocation{1});
+static_assert(location_cast<ByteLocation, CombinedLocation>({{1, 2}, 3}) == ByteLocation{3});
+static_assert(location_cast<ByteLocation, ByteRange>({1, 2}) == ByteLocation{1});
+static_assert(location_cast<ByteLocation, CombinedRange>({{{1, 2}, {3, 4}}, {5, 6}}) ==
+              ByteLocation{5});
+
+static_assert(location_cast<CombinedLocation, CombinedLocation>({{1, 2}, 3}) ==
+              CombinedLocation{{1, 2}, 3});
+static_assert(location_cast<CombinedLocation, CombinedRange>({{{1, 2}, {3, 4}}, {5, 6}}) ==
+              CombinedLocation{{1, 2}, 5});
+
+static_assert(location_cast<TextRange, TextRange>({{1, 2}, {3, 4}}) == TextRange{{1, 2}, {3, 4}});
+static_assert(location_cast<TextRange, CombinedRange>({{{1, 2}, {3, 4}}, {5, 6}}) ==
+              TextRange{{1, 2}, {3, 4}});
+
+static_assert(location_cast<ByteRange, ByteRange>({1, 2}) == ByteRange{1, 2});
+static_assert(location_cast<ByteRange, CombinedRange>({{{1, 2}, {3, 4}}, {5, 6}}) ==
+              ByteRange{5, 6});
+
+static_assert(location_cast<CombinedRange, CombinedRange>({{{1, 2}, {3, 4}}, {5, 6}}) ==
+              CombinedRange{{{1, 2}, {3, 4}}, {5, 6}});
+*/
+
+}  // namespace
+
+}  // namespace locations
+
+}  // namespace ast::lib
