@@ -1634,7 +1634,9 @@ public:
 
     template <std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T>)
-    ArrayOfScalars(TAst& ast, ASTNewNodeInfo reserved_space, Range&& range) : ast{ast} {
+    ArrayOfScalars(TAst& ast, ASTNewNodeInfo reserved_space, Range&& range)
+        requires concepts::is_ast_primary<TAst>
+        : ast{ast} {
         const uint32_t n = fields.info = std::size(range);
         if (!is_short_list(n)) extras_index() = reserved_space.extras_index;
         myindex = reserved_space.node_index;
@@ -1649,10 +1651,13 @@ public:
     template <std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T>)
     ArrayOfScalars(TAst& ast, Range&& range)
+        requires concepts::is_ast_primary<TAst>
         : ArrayOfScalars(ast, reserve_space(ast, std::ranges::size(range)),
                          std::forward<Range>(range)) {}
     template <std::same_as<T>... Items>
-    ArrayOfScalars(TAst& ast, Items... items) : ast{ast} {
+    ArrayOfScalars(TAst& ast, Items... items)
+        requires concepts::is_ast_primary<TAst>
+        : ast{ast} {
         auto [fields, mempos] = detail::emplace_scalar_array(ast, items...);
         this->fields = fields;
         this->myindex = mempos.node_index;
@@ -1661,12 +1666,14 @@ public:
         requires(std::same_as<std::ranges::range_value_t<Range>, T> &&
                  !std::ranges::sized_range<Range>)
     ArrayOfScalars(TAst& ast, Range&& range)
+        requires concepts::is_ast_primary<TAst>
         : ArrayOfScalars(ast, std::vector(std::forward<Range>(range).begin(),
                                           std::forward<Range>(range).end())) {}
     template <std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T> &&
                  !std::ranges::sized_range<Range>)
     ArrayOfScalars(TAst& ast, ASTNewNodeInfo reserved_space, Range&& range)
+        requires concepts::is_ast_primary<TAst>
         : ArrayOfScalars(
               ast, reserved_space,
               std::vector(std::forward<Range>(range).begin(), std::forward<Range>(range).end())) {}
@@ -1759,11 +1766,15 @@ public:
     template <std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, Item>)
     Array(TAst& ast, Range&& range)
+        requires concepts::is_ast_primary<TAst>
         : base_t(ast, std::forward<Range>(range) | ExtractIndicesFromPointers) {}
     Array(TAst& ast, std::initializer_list<Item> items)
+        requires concepts::is_ast_primary<TAst>
         : base_t(ast, items | ExtractIndicesFromPointers) {}
     template <std::same_as<Item>... Items>
-    Array(TAst& ast, Items... items) : base_t(ast, detail::NodePtr_privates::Index(items)...) {}
+    Array(TAst& ast, Items... items)
+        requires concepts::is_ast_primary<TAst>
+        : base_t(ast, detail::NodePtr_privates::Index(items)...) {}
 };
 
 template <concepts::is_ast TAst, concepts::is_scalar_token Token>
@@ -1804,10 +1815,16 @@ public:
 
     template <std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, Token>)
-    Array(TAst& ast, Range&& range) : base_t(ast, std::forward<Range>(range)) {}
-    Array(TAst& ast, std::initializer_list<Token> items) : base_t(ast, items) {}
+    Array(TAst& ast, Range&& range)
+        requires concepts::is_ast_primary<TAst>
+        : base_t(ast, std::forward<Range>(range)) {}
+    Array(TAst& ast, std::initializer_list<Token> items)
+        requires concepts::is_ast_primary<TAst>
+        : base_t(ast, items) {}
     template <std::same_as<Token>... Tokens>
-    Array(TAst& ast, Tokens... tks) : base_t(ast, tks...) {}
+    Array(TAst& ast, Tokens... tks)
+        requires concepts::is_ast_primary<TAst>
+        : base_t(ast, tks...) {}
 };
 
 template <concepts::is_ast TAst>
@@ -1930,16 +1947,23 @@ private:
 public:
     template <std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string>)
-    Array(TAst& ast, Range&& range) : Array(ast, std::forward<Range>(range), private_tag_t{}) {}
+    Array(TAst& ast, Range&& range)
+        requires concepts::is_ast_primary<TAst>
+        : Array(ast, std::forward<Range>(range), private_tag_t{}) {}
     template <std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string> &&
                  !std::ranges::sized_range<Range>)
     Array(TAst& ast, Range&& range)
+        requires concepts::is_ast_primary<TAst>
         : Array(ast, MovableStrings(std::forward<Range>(range)), private_tag_t{}) {}
-    Array(TAst& ast, std::initializer_list<std::string> lst) : Array(ast, lst, private_tag_t{}) {}
+    Array(TAst& ast, std::initializer_list<std::string> lst)
+        requires concepts::is_ast_primary<TAst>
+        : Array(ast, lst, private_tag_t{}) {}
     Array(TAst& ast, std::initializer_list<std::string_view> lst)
+        requires concepts::is_ast_primary<TAst>
         : Array(ast, MovableStrings(lst), private_tag_t{}) {}
     Array(TAst& ast, std::initializer_list<const char*> lst)
+        requires concepts::is_ast_primary<TAst>
         : Array(ast, MovableStrings(lst), private_tag_t{}) {}
 };
 
