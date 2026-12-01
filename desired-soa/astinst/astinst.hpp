@@ -1,7 +1,6 @@
 #pragma once
 #include "../ast.hpp"
 #include "../annotation.hpp"
-#include "../classic-pretty-printer.hpp"
 
 namespace ast {
 
@@ -17,6 +16,9 @@ extern template class CharExpr<lib::AST<>>;
 extern template class SpecialExpr<lib::AST<>>;
 extern template class AProgram<lib::AST<>>;
 }
+namespace lib{
+extern template class Array<lib::AST<>, LC::Expr<lib::AST<>>>;
+}
 
 extern template class lib::AST<TravTime>;
 namespace LC {
@@ -30,6 +32,9 @@ extern template class CharExpr<lib::AST<TravTime>>;
 extern template class SpecialExpr<lib::AST<TravTime>>;
 extern template class AProgram<lib::AST<TravTime>>;
 }
+namespace lib{
+extern template class Array<lib::AST<TravTime>, LC::Expr<lib::AST<TravTime>>>;
+}
 
 extern template class lib::ASTRef<>;
 namespace LC {
@@ -42,6 +47,9 @@ extern template class DoubleExpr<lib::ASTRef<>>;
 extern template class CharExpr<lib::ASTRef<>>;
 extern template class SpecialExpr<lib::ASTRef<>>;
 extern template class AProgram<lib::ASTRef<>>;
+}
+namespace lib{
+extern template class Array<lib::ASTRef<>, LC::Expr<lib::ASTRef<>>>;
 }
 
 extern template LC::Program<lib::AST<>> lib::deep_copy<lib::DFSOrder::PreOrder, false, lib::AST<>, lib::AST<>, LC::Program<lib::AST<>>>(lib::AST<>&, lib::AST<>&, LC::Program<lib::AST<>> ptr);

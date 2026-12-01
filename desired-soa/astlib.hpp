@@ -1592,14 +1592,14 @@ public:
     uint32_t size() const { return fields.info; }
     bool empty() const { return !fields.info; }
     ItemRefWrapper at(uint32_t index) {
-        if (index >= size()) return std::range_error("AST List access: index out of range");
+        if (index >= size()) throw std::range_error("AST List access: index out of range");
         return (*this)[index];
     }
     ItemRefWrapper operator[](uint32_t index) {
         return ItemRefWrapper(get_by_index_transparent(index));
     }
     T at(uint32_t index) const {
-        if (index >= size()) return std::range_error("AST List access: index out of range");
+        if (index >= size()) throw std::range_error("AST List access: index out of range");
         return (*this)[index];
     }
     T operator[](uint32_t index) const { return get_by_index(index); }
@@ -2629,6 +2629,13 @@ template <class... TAnnotations>
 template <concepts::is_label TLabel>
 inline TLabel ASTRef<TAnnotations...>::get(NodePtr<TLabel> ptr) const {
     return detail::AnyAstNode_privates::create_label<TLabel>(const_cast<ASTRef&>(*this),
+                                                             detail::NodePtr_privates::Index(ptr));
+}
+
+template <class... TAnnotations>
+template <concepts::is_array TArray>
+inline TArray ASTRef<TAnnotations...>::get(NodePtr<TArray> ptr) const {
+    return detail::AnyAstNode_privates::create_array<TArray>(const_cast<ASTRef&>(*this),
                                                              detail::NodePtr_privates::Index(ptr));
 }
 

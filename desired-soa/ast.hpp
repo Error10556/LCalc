@@ -1,8 +1,9 @@
 #pragma once
-#include "astlib-define-macros.include"
 #include "astlib.hpp"
 
 namespace ast {
+
+#include "astlib-define-macros.include"
 
 /*******************/
 /*  Custom Tokens  */
@@ -82,12 +83,14 @@ public:
 
 template <lib::concepts::is_ast TAst>
 AProgram<TAst>::AProgram(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space,
-                         lib::NodePtr<ListExpr<TAst>> ListExpr_) requires lib::concepts::is_ast_primary<TAst>
+                         lib::NodePtr<ListExpr<TAst>> ListExpr_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, reserved_space, lib::traits::type_tag_of_v<AProgram>,
            {lib::detail::NodePtr_privates::Index(ListExpr_)}) {}
 
 template <lib::concepts::is_ast TAst>
-AProgram<TAst>::AProgram(TAst& ast, lib::NodePtr<ListExpr<TAst>> ListExpr_) requires lib::concepts::is_ast_primary<TAst>
+AProgram<TAst>::AProgram(TAst& ast, lib::NodePtr<ListExpr<TAst>> ListExpr_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, lib::traits::type_tag_of_v<AProgram>,
            {lib::detail::NodePtr_privates::Index(ListExpr_)}) {}
 
@@ -112,7 +115,8 @@ class Abstraction final {
     BNFC_ASTLIB_IMPLEMENT_LABEL(Abstraction, Expr, true, 1, 1, 0, 0, 0, 0);
 
     Abstraction(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Ident Ident_,
-                Expr<TAst> Expr_) requires lib::concepts::is_ast_primary<TAst>;
+                Expr<TAst> Expr_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
 public:
     Abstraction(TAst& ast, Ident Ident_, Expr<TAst> Expr_)
@@ -140,7 +144,8 @@ public:
 
 template <lib::concepts::is_ast TAst>
 Abstraction<TAst>::Abstraction(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Ident Ident_,
-                               Expr<TAst> Expr_) requires lib::concepts::is_ast_primary<TAst>
+                               Expr<TAst> Expr_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, reserved_space, lib::traits::type_tag_of_v<Abstraction>,
            {lib::detail::NodePtr_privates::Index(Expr_), std::move(Ident_)}) {}
 
@@ -185,10 +190,12 @@ class Application final {
     BNFC_ASTLIB_IMPLEMENT_LABEL(Application, Expr, true, 2, 0, 0, 0, 0, 0);
 
     Application(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Expr<TAst> Expr_1,
-                Expr<TAst> Expr_2) requires lib::concepts::is_ast_primary<TAst>;
+                Expr<TAst> Expr_2)
+        requires lib::concepts::is_ast_primary<TAst>;
 
 public:
-    Application(TAst& ast, Expr<TAst> Expr_1, Expr<TAst> Expr_2) requires lib::concepts::is_ast_primary<TAst>;
+    Application(TAst& ast, Expr<TAst> Expr_1, Expr<TAst> Expr_2)
+        requires lib::concepts::is_ast_primary<TAst>;
 
     Expr<TAst> Expr_1() const;
     void Expr_1(Expr<TAst> value);
@@ -207,12 +214,14 @@ public:
 
 template <lib::concepts::is_ast TAst>
 Application<TAst>::Application(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space,
-                               Expr<TAst> Expr_1, Expr<TAst> Expr_2) requires lib::concepts::is_ast_primary<TAst>
+                               Expr<TAst> Expr_1, Expr<TAst> Expr_2)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, reserved_space, lib::traits::type_tag_of_v<Application>,
            {lib::detail::NodePtr_privates::Index(Expr_1),
             lib::detail::NodePtr_privates::Index(Expr_2)}) {}
 template <lib::concepts::is_ast TAst>
-Application<TAst>::Application(TAst& ast, Expr<TAst> Expr_1, Expr<TAst> Expr_2) requires lib::concepts::is_ast_primary<TAst>
+Application<TAst>::Application(TAst& ast, Expr<TAst> Expr_1, Expr<TAst> Expr_2)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, lib::traits::type_tag_of_v<Application>,
            {lib::detail::NodePtr_privates::Index(Expr_1),
             lib::detail::NodePtr_privates::Index(Expr_2)}) {}
@@ -242,10 +251,12 @@ template <lib::concepts::is_ast TAst>
 class Variable final {
     BNFC_ASTLIB_IMPLEMENT_LABEL(Variable, Expr, true, 0, 1, 0, 0, 0, 0);
 
-    Variable(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Ident Ident_) requires lib::concepts::is_ast_primary<TAst>;
+    Variable(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Ident Ident_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
 public:
-    Variable(TAst& ast, Ident Ident_) requires lib::concepts::is_ast_primary<TAst>;
+    Variable(TAst& ast, Ident Ident_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
     const Ident& Ident_() const;
     Ident& Ident_();
@@ -265,10 +276,12 @@ public:
 };
 
 template <lib::concepts::is_ast TAst>
-Variable<TAst>::Variable(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Ident Ident_) requires lib::concepts::is_ast_primary<TAst>
+Variable<TAst>::Variable(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Ident Ident_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, reserved_space, lib::traits::type_tag_of_v<Variable>, {std::move(Ident_)}) {}
 template <lib::concepts::is_ast TAst>
-Variable<TAst>::Variable(TAst& ast, Ident Ident_) requires lib::concepts::is_ast_primary<TAst>
+Variable<TAst>::Variable(TAst& ast, Ident Ident_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, lib::traits::type_tag_of_v<Variable>, {std::move(Ident_)}) {}
 template <lib::concepts::is_ast TAst>
 const Ident& Variable<TAst>::Ident_() const {
@@ -296,10 +309,12 @@ template <lib::concepts::is_ast TAst>
 class StringExpr final {
     BNFC_ASTLIB_IMPLEMENT_LABEL(StringExpr, Expr, true, 0, 1, 0, 0, 0, 0);
 
-    StringExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, String String_) requires lib::concepts::is_ast_primary<TAst>;
+    StringExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, String String_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
 public:
-    StringExpr(TAst& ast, String String_) requires lib::concepts::is_ast_primary<TAst>;
+    StringExpr(TAst& ast, String String_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
     const String& String_() const;
     String& String_();
@@ -319,10 +334,12 @@ public:
 };
 
 template <lib::concepts::is_ast TAst>
-StringExpr<TAst>::StringExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, String String_) requires lib::concepts::is_ast_primary<TAst>
+StringExpr<TAst>::StringExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, String String_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, reserved_space, lib::traits::type_tag_of_v<StringExpr>, {std::move(String_)}) {}
 template <lib::concepts::is_ast TAst>
-StringExpr<TAst>::StringExpr(TAst& ast, String String_) requires lib::concepts::is_ast_primary<TAst>
+StringExpr<TAst>::StringExpr(TAst& ast, String String_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, lib::traits::type_tag_of_v<StringExpr>, {std::move(String_)}) {}
 
 template <lib::concepts::is_ast TAst>
@@ -351,10 +368,12 @@ template <lib::concepts::is_ast TAst>
 class IntegerExpr final {
     BNFC_ASTLIB_IMPLEMENT_LABEL(IntegerExpr, Expr, true, 0, 0, 0, 1, 0, 0);
 
-    IntegerExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Integer Integer_) requires lib::concepts::is_ast_primary<TAst>;
+    IntegerExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Integer Integer_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
 public:
-    IntegerExpr(TAst& ast, Integer Integer_) requires lib::concepts::is_ast_primary<TAst>;
+    IntegerExpr(TAst& ast, Integer Integer_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
     Integer Integer_() const;
     void Integer_(Integer value);
@@ -368,10 +387,12 @@ public:
 
 template <lib::concepts::is_ast TAst>
 IntegerExpr<TAst>::IntegerExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space,
-                               Integer Integer_) requires lib::concepts::is_ast_primary<TAst>
+                               Integer Integer_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, reserved_space, lib::traits::type_tag_of_v<IntegerExpr>, {Integer_}) {}
 template <lib::concepts::is_ast TAst>
-IntegerExpr<TAst>::IntegerExpr(TAst& ast, Integer Integer_) requires lib::concepts::is_ast_primary<TAst>
+IntegerExpr<TAst>::IntegerExpr(TAst& ast, Integer Integer_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, lib::traits::type_tag_of_v<IntegerExpr>, {Integer_}) {}
 
 template <lib::concepts::is_ast TAst>
@@ -392,10 +413,12 @@ template <lib::concepts::is_ast TAst>
 class DoubleExpr final {
     BNFC_ASTLIB_IMPLEMENT_LABEL(DoubleExpr, Expr, true, 0, 0, 1, 0, 0, 0);
 
-    DoubleExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Double Double_) requires lib::concepts::is_ast_primary<TAst>;
+    DoubleExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Double Double_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
 public:
-    DoubleExpr(TAst& ast, Double Double_) requires lib::concepts::is_ast_primary<TAst>;
+    DoubleExpr(TAst& ast, Double Double_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
     Double Double_() const;
     void Double_(Double value);
@@ -408,10 +431,12 @@ public:
 };
 
 template <lib::concepts::is_ast TAst>
-DoubleExpr<TAst>::DoubleExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Double Double_) requires lib::concepts::is_ast_primary<TAst>
+DoubleExpr<TAst>::DoubleExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Double Double_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, reserved_space, lib::traits::type_tag_of_v<DoubleExpr>, {Double_}) {}
 template <lib::concepts::is_ast TAst>
-DoubleExpr<TAst>::DoubleExpr(TAst& ast, Double Double_) requires lib::concepts::is_ast_primary<TAst>
+DoubleExpr<TAst>::DoubleExpr(TAst& ast, Double Double_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, lib::traits::type_tag_of_v<DoubleExpr>, {Double_}) {}
 
 template <lib::concepts::is_ast TAst>
@@ -431,10 +456,12 @@ namespace LC {
 template <lib::concepts::is_ast TAst>
 class CharExpr final {
     BNFC_ASTLIB_IMPLEMENT_LABEL(CharExpr, Expr, true, 0, 0, 0, 0, 1, 0);
-    CharExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Char Char_) requires lib::concepts::is_ast_primary<TAst>;
+    CharExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Char Char_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
 public:
-    CharExpr(TAst& ast, Char Char_) requires lib::concepts::is_ast_primary<TAst>;
+    CharExpr(TAst& ast, Char Char_)
+        requires lib::concepts::is_ast_primary<TAst>;
     Char Char_() const;
     void Char_(Char value);
     template <size_t I, bool StringsByRefs = false>
@@ -445,10 +472,12 @@ public:
 };
 
 template <lib::concepts::is_ast TAst>
-CharExpr<TAst>::CharExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Char Char_) requires lib::concepts::is_ast_primary<TAst>
+CharExpr<TAst>::CharExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, Char Char_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, reserved_space, lib::traits::type_tag_of_v<CharExpr>, {Char_}) {}
 template <lib::concepts::is_ast TAst>
-CharExpr<TAst>::CharExpr(TAst& ast, Char Char_) requires lib::concepts::is_ast_primary<TAst>
+CharExpr<TAst>::CharExpr(TAst& ast, Char Char_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, lib::traits::type_tag_of_v<CharExpr>, {Char_}) {}
 
 template <lib::concepts::is_ast TAst>
@@ -470,10 +499,12 @@ class SpecialExpr final {
     BNFC_ASTLIB_IMPLEMENT_LABEL(SpecialExpr, Expr, true, 1, 2, 0, 0, 0, 0);
 
     SpecialExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space, SpecialBegin SpecialBegin_,
-                Expr<TAst> Expr_, SpecialEnd SpecialEnd_) requires lib::concepts::is_ast_primary<TAst>;
+                Expr<TAst> Expr_, SpecialEnd SpecialEnd_)
+        requires lib::concepts::is_ast_primary<TAst>;
 
 public:
-    SpecialExpr(TAst& ast, SpecialBegin SpecialBegin_, Expr<TAst> Expr_, SpecialEnd SpecialEnd_) requires lib::concepts::is_ast_primary<TAst>;
+    SpecialExpr(TAst& ast, SpecialBegin SpecialBegin_, Expr<TAst> Expr_, SpecialEnd SpecialEnd_)
+        requires lib::concepts::is_ast_primary<TAst>;
     const SpecialBegin& SpecialBegin_() const;
     SpecialBegin& SpecialBegin_();
     void SpecialBegin_(const SpecialBegin& value);
@@ -506,13 +537,15 @@ public:
 
 template <lib::concepts::is_ast TAst>
 SpecialExpr<TAst>::SpecialExpr(TAst& ast, lib::detail::ASTNewNodeInfo reserved_space,
-                               SpecialBegin SpecialBegin_, Expr<TAst> Expr_, SpecialEnd SpecialEnd_) requires lib::concepts::is_ast_primary<TAst>
+                               SpecialBegin SpecialBegin_, Expr<TAst> Expr_, SpecialEnd SpecialEnd_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, reserved_space, lib::traits::type_tag_of_v<SpecialExpr>,
            {lib::detail::NodePtr_privates::Index(Expr_), std::move(SpecialBegin_),
             std::move(SpecialEnd_)}) {}
 template <lib::concepts::is_ast TAst>
 SpecialExpr<TAst>::SpecialExpr(TAst& ast, SpecialBegin SpecialBegin_, Expr<TAst> Expr_,
-                               SpecialEnd SpecialEnd_) requires lib::concepts::is_ast_primary<TAst>
+                               SpecialEnd SpecialEnd_)
+    requires lib::concepts::is_ast_primary<TAst>
     : base(ast, lib::traits::type_tag_of_v<SpecialExpr>,
            {lib::detail::NodePtr_privates::Index(Expr_), std::move(SpecialBegin_),
             std::move(SpecialEnd_)}) {}
