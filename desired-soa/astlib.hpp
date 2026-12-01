@@ -935,7 +935,7 @@ template <concepts::is_ast TAst, concepts::is_variant_ptr... TNodePtr>
 class Visit;
 template <class...>
 class NodePtr;
-template <concepts::is_ast, class>
+template <class>
 class Array;
 
 template <concepts::detail::default_constructible... TAnnotations>
@@ -1058,9 +1058,12 @@ class ASTRef {
 
 public:
     template <concepts::ast_annotated_by<TAnnotations...> TAst>
-    ASTRef(TAst& ast)
+    explicit ASTRef(TAst& ast)
         : core{&detail::AST_privates::core(ast)},
           annots{&detail::AST_privates::annots<TAnnotations>(ast)...} {}
+    explicit ASTRef(detail::ASTCore& core)
+        requires(sizeof...(TAnnotations) == 0)
+        : core{&core} {}
     ASTRef() = delete;
     uint32_t size() const { return core->tree.size(); }
 
@@ -1167,18 +1170,6 @@ struct packs_mdindex<Index, NodePtr<Ts...>> {
     using value_t = pack_of_types<pack_index_t<Index, Ts...>>;
 };
 
-template <concepts::is_node_ptr TPtr, concepts::is_ast TAst>
-struct astptr_with_updated_annotations;
-
-template <class... Ts, concepts::is_ast TAst>
-struct astptr_with_updated_annotations<NodePtr<Ts...>, TAst> {
-    using value_t =
-        NodePtr<decltype(std::declval<Ts>().update_annotations(std::declval<TAst&>()))...>;
-};
-
-template <concepts::is_node_ptr TPtr, concepts::is_ast TAst>
-using astptr_with_updated_annotations_t = astptr_with_updated_annotations<TPtr, TAst>::value_t;
-
 }  // namespace detail
 
 template <concepts::is_label... Ts>
@@ -1210,16 +1201,6 @@ public:
         requires concepts::detail::same_as_any_of<TAnnot, TAnnots...>
     const TAnnot& annotation(const AST<TAnnots...>& ast) {
         return ast.template annotation<TAnnot>(*this);
-    }
-    template <concepts::is_ast TNewAst>
-    detail::astptr_with_updated_annotations_t<NodePtr, TNewAst> update_annotations() const {
-        return detail::NodePtr_privates::Create<
-            detail::astptr_with_updated_annotations_t<NodePtr, TNewAst>>(index);
-    }
-    template <concepts::is_ast TNewAst>
-    detail::astptr_with_updated_annotations_t<NodePtr, TNewAst> update_annotations(
-        const TNewAst&) const {
-        return update_annotations<TNewAst>();
     }
 };
 
@@ -1360,26 +1341,31 @@ auto Visit<TAst, TNodePtr...>::operator()(Visitor&& visitor)
 /* Arrays */
 /**********/
 
-template <concepts::is_ast, class>
+template <class>
 class Array {
     static_assert(false, "Arrays of this type are not supported in the AST");
 };
 
 namespace traits {
-template <class TAst, class Item>
-struct ast_class_type<Array<TAst, Item>> {
+template <class Item>
+struct ast_class_type<Array<Item>> {
     static constexpr ASTClassType value = ASTClassType::Array;
 };
-template <concepts::is_ast TAst, class T>
-struct array_value<Array<TAst, T>> {
+template <class T>
+struct array_value<Array<T>> {
     using value_t = T;
 };
-template <concepts::is_ast TAst, class T>
-struct lbnf_name<Array<TAst, T>> {
+template <class T>
+struct lbnf_name<Array<T>> {
 public:
     static constexpr std::string get_name() {
         return std::string("List") + lbnf_name<T>::get_name();
     }
+};
+
+template <concepts::is_array TArray>
+struct ast_class_type<NodePtr<TArray>> {
+    static constexpr ASTClassType value = ASTClassType::ArrayPtr;
 };
 
 }  // namespace traits
@@ -1513,7 +1499,7 @@ public:
     bool operator!=(const iterator_templated& other) const { return index != other.index; }
 };
 
-template <concepts::is_ast TAst, class T>
+template <class T>
 class ArrayOfScalars {
     static constexpr bool Is8ByteAligned = sizeof(T) == 8;
     static constexpr uint32_t LongListInlineTs = sizeof(uint32_t) * 2 / sizeof(T);
@@ -1521,7 +1507,7 @@ class ArrayOfScalars {
         sizeof(uint32_t) * (3 - Is8ByteAligned) / sizeof(T);
 
 protected:
-    TAst& ast;
+    detail::ASTCore* ast;
 
 private:
     detail::ASTNodeItem fields alignas(8){};  // {size, {data|extra_ptr, data, data}}
@@ -1532,12 +1518,10 @@ protected:
 private:
     uint32_t extras_index() const { return fields.children[0]; }
     uint32_t& extras_index() { return fields.children[0]; }
-    T* extras() const {
-        return reinterpret_cast<T*>(detail::AST_privates::extra(ast).data() + extras_index());
-    }
+    T* extras() const { return reinterpret_cast<T*>(ast->extra.data() + extras_index()); }
     bool is_short_list() const { return is_short_list(size()); }
     static constexpr bool is_short_list(uint32_t size) { return size <= ShortListInlineTs; }
-    detail::ASTNodeItem& ast_tree_storage() { return detail::AST_privates::tree(ast)[myindex]; }
+    detail::ASTNodeItem& ast_tree_storage() { return ast->tree[myindex]; }
     std::pair<T&, T*> get_by_index_transparent(uint32_t index) {
         using result_t = std::pair<T&, T*>;
         if (is_short_list())
@@ -1559,10 +1543,10 @@ private:
     }
 
 public:
-    ArrayOfScalars(TAst& ast, uint32_t index)
-        : ast{ast}, fields{AST_privates::tree(ast)[index]}, myindex{index} {}
-    ArrayOfScalars(TAst& ast, detail::ASTNodeItem fields, uint32_t index)
-        : ast{ast}, fields{fields}, myindex{index} {}
+    ArrayOfScalars(ASTCore& ast, uint32_t index)
+        : ast{&ast}, fields{ast.tree[index]}, myindex{index} {}
+    ArrayOfScalars(ASTCore& ast, detail::ASTNodeItem fields, uint32_t index)
+        : ast{&ast}, fields{fields}, myindex{index} {}
 
     using iterator = iterator_templated<ArrayOfScalars, false>;
     using const_iterator = iterator_templated<const ArrayOfScalars, false>;
@@ -1626,17 +1610,17 @@ public:
         return AST_privates::annots<U>(this->ast)[myindex];
     }
 
+    template <concepts::is_ast_primary TAst>
     static ASTNewNodeInfo reserve_space(TAst& ast, uint32_t size) {
         if (is_short_list(size))
             return detail::AST_privates::emplace_back(ast, 0, 0, Is8ByteAligned);
         return detail::AST_privates::emplace_back(ast, size - LongListInlineTs, 0, Is8ByteAligned);
     }
 
-    template <std::ranges::sized_range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T>)
     ArrayOfScalars(TAst& ast, ASTNewNodeInfo reserved_space, Range&& range)
-        requires concepts::is_ast_primary<TAst>
-        : ast{ast} {
+        : ast{&detail::AST_privates::core(ast)} {
         const uint32_t n = fields.info = std::size(range);
         if (!is_short_list(n)) extras_index() = reserved_space.extras_index;
         myindex = reserved_space.node_index;
@@ -1648,32 +1632,27 @@ public:
         detail::AST_privates::tree(ast)[reserved_space.node_index] = fields;
     }
 
-    template <std::ranges::sized_range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T>)
     ArrayOfScalars(TAst& ast, Range&& range)
-        requires concepts::is_ast_primary<TAst>
         : ArrayOfScalars(ast, reserve_space(ast, std::ranges::size(range)),
                          std::forward<Range>(range)) {}
-    template <std::same_as<T>... Items>
-    ArrayOfScalars(TAst& ast, Items... items)
-        requires concepts::is_ast_primary<TAst>
-        : ast{ast} {
+    template <concepts::is_ast_primary TAst, std::same_as<T>... Items>
+    ArrayOfScalars(TAst& ast, Items... items) : ast{ast} {
         auto [fields, mempos] = detail::emplace_scalar_array(ast, items...);
         this->fields = fields;
         this->myindex = mempos.node_index;
     }
-    template <std::ranges::range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T> &&
                  !std::ranges::sized_range<Range>)
     ArrayOfScalars(TAst& ast, Range&& range)
-        requires concepts::is_ast_primary<TAst>
         : ArrayOfScalars(ast, std::vector(std::forward<Range>(range).begin(),
                                           std::forward<Range>(range).end())) {}
-    template <std::ranges::range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T> &&
                  !std::ranges::sized_range<Range>)
     ArrayOfScalars(TAst& ast, ASTNewNodeInfo reserved_space, Range&& range)
-        requires concepts::is_ast_primary<TAst>
         : ArrayOfScalars(
               ast, reserved_space,
               std::vector(std::forward<Range>(range).begin(), std::forward<Range>(range).end())) {}
@@ -1681,9 +1660,9 @@ public:
 
 }  // namespace detail
 
-template <concepts::is_ast TAst, concepts::is_node_ptr Item>
-class Array<TAst, Item> : private detail::ArrayOfScalars<TAst, uint32_t> {
-    using base_t = detail::ArrayOfScalars<TAst, uint32_t>;
+template <concepts::is_node_ptr Item>
+class Array<Item> : private detail::ArrayOfScalars<uint32_t> {
+    using base_t = detail::ArrayOfScalars<uint32_t>;
 
 private:
     using base_t::base_t;
@@ -1694,17 +1673,10 @@ public:
     using base_t::empty;
     using base_t::size;
 
-    TAst& ast() const { return base_t::ast; }
+    ASTRef<> ast() const { return ASTRef<>(*base_t::ast); }
 
     NodePtr<Array> pointer() const {
         return detail::NodePtr_privates::Create<NodePtr<Array>>(this->myindex);
-    }
-    template <lib::concepts::is_ast NewAst>
-    Array<NewAst, detail::astptr_with_updated_annotations_t<Item, NewAst>> update_annotations(
-        NewAst& new_ast) const {
-        return detail::AnyAstNode_privates::create_array<
-            Array<NewAst, detail::astptr_with_updated_annotations_t<Item, NewAst>>>(
-            new_ast, this->fields, this->myindex);
     }
 
     using iterator = detail::iterator_templated<Array, false>;
@@ -1757,29 +1729,27 @@ public:
 private:
     static constexpr auto ExtractIndicesFromPointers =
         std::ranges::views::transform(detail::NodePtr_privates::Index<Item>);
-    template <std::ranges::range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, Item>)
     Array(TAst& ast, detail::ASTNewNodeInfo reserved_space, Range&& range)
         : base_t(ast, reserved_space, std::forward<Range>(range) | ExtractIndicesFromPointers) {}
 
 public:
-    template <std::ranges::range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, Item>)
     Array(TAst& ast, Range&& range)
-        requires concepts::is_ast_primary<TAst>
         : base_t(ast, std::forward<Range>(range) | ExtractIndicesFromPointers) {}
+    template <concepts::is_ast_primary TAst>
     Array(TAst& ast, std::initializer_list<Item> items)
-        requires concepts::is_ast_primary<TAst>
         : base_t(ast, items | ExtractIndicesFromPointers) {}
-    template <std::same_as<Item>... Items>
+    template <concepts::is_ast_primary TAst, std::same_as<Item>... Items>
     Array(TAst& ast, Items... items)
-        requires concepts::is_ast_primary<TAst>
         : base_t(ast, detail::NodePtr_privates::Index(items)...) {}
 };
 
-template <concepts::is_ast TAst, concepts::is_scalar_token Token>
-class Array<TAst, Token> : private detail::ArrayOfScalars<TAst, Token> {
-    using base_t = detail::ArrayOfScalars<TAst, Token>;
+template <concepts::is_scalar_token Token>
+class Array<Token> : private detail::ArrayOfScalars<Token> {
+    using base_t = detail::ArrayOfScalars<Token>;
 
 private:
     using base_t::base_t;
@@ -1787,15 +1757,10 @@ private:
     friend detail::AnyAstNode_privates;
 
 public:
-    TAst& ast() const { return base_t::ast; }
+    ASTRef<> ast() const { return ASTRef<>(*base_t::ast); }
 
     NodePtr<Array> pointer() const {
         return detail::NodePtr_privates::Create<NodePtr<Array>>(this->myindex);
-    }
-    template <lib::concepts::is_ast NewAst>
-    Array<NewAst, Token> update_annotations(NewAst& new_ast) const {
-        return detail::AnyAstNode_privates::create_array<Array<NewAst, Token>>(
-            new_ast, this->fields, this->myindex);
     }
 
     using base_t::at;
@@ -1813,41 +1778,41 @@ public:
     using base_t::rend;
     using base_t::size;
 
-    template <std::ranges::range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, Token>)
     Array(TAst& ast, Range&& range)
-        requires concepts::is_ast_primary<TAst>
         : base_t(ast, std::forward<Range>(range)) {}
+    template <concepts::is_ast_primary TAst>
     Array(TAst& ast, std::initializer_list<Token> items)
-        requires concepts::is_ast_primary<TAst>
         : base_t(ast, items) {}
-    template <std::same_as<Token>... Tokens>
+    template <concepts::is_ast_primary TAst, std::same_as<Token>... Tokens>
     Array(TAst& ast, Tokens... tks)
-        requires concepts::is_ast_primary<TAst>
         : base_t(ast, tks...) {}
 };
 
-template <concepts::is_ast TAst>
-class Array<TAst, std::string> {
+template<>
+class Array<std::string>;
+
+constexpr auto v = traits::ast_class_type_v<NodePtr<Array<std::string>>>;
+
+template<>
+class Array<std::string> {
     // ast node: {size, {strings_ptr, 0, 0}}
-    TAst& m_ast;
+    detail::ASTCore* m_ast;
     uint32_t m_size;
     uint32_t strings_ptr;
     uint32_t myindex;
-    std::vector<std::string>& string_token_vector() const {
-        return detail::AST_privates::string_tokens(m_ast);
-    }
-    auto strings() const { return string_token_vector().begin() + strings_ptr; }
-    Array(TAst& ast, uint32_t index) : Array(ast, ast.tree[index], index) {}
-    Array(TAst& ast, detail::ASTNodeItem data, uint32_t index)
-        : m_ast{ast}, m_size{data.info}, strings_ptr{data.children[0]}, myindex{index} {}
-    Array(TAst& ast, uint32_t size, uint32_t strings_ptr, uint32_t index)
-        : m_ast{ast}, m_size{size}, strings_ptr{strings_ptr}, myindex{index} {}
+    auto strings() const { return m_ast->string_tokens.begin() + strings_ptr; }
+    Array(detail::ASTCore& ast, uint32_t index) : Array(ast, ast.tree[index], index) {}
+    Array(detail::ASTCore& ast, detail::ASTNodeItem data, uint32_t index)
+        : m_ast{&ast}, m_size{data.info}, strings_ptr{data.children[0]}, myindex{index} {}
+    Array(detail::ASTCore& ast, uint32_t size, uint32_t strings_ptr, uint32_t index)
+        : m_ast{&ast}, m_size{size}, strings_ptr{strings_ptr}, myindex{index} {}
 
     friend detail::AnyAstNode_privates;
 
 public:
-    TAst& ast() const { return m_ast; }
+    ASTRef<> ast() const { return ASTRef<>(*m_ast); }
 
     using iterator = std::vector<std::string>::iterator;
     using const_iterator = std::vector<std::string>::const_iterator;
@@ -1858,12 +1823,12 @@ public:
     bool empty() const { return !m_size; }
     std::string& at(uint32_t index) {
         if (index >= size())
-            throw std::range_error("Array<*, std::string> access: index out of range");
+            throw std::range_error("Array<std::string> access: index out of range");
         return strings()[index];
     }
     const std::string& at(uint32_t index) const {
         if (index >= size())
-            throw std::range_error("Array<*, std::string> access: index out of range");
+            throw std::range_error("Array<std::string> access: index out of range");
         return strings()[index];
     }
     std::string& operator[](uint32_t index) { return strings()[index]; }
@@ -1871,47 +1836,35 @@ public:
 
     iterator begin() { return strings(); }
     iterator end() { return strings() + size(); }
-    const_iterator begin() const { return string_token_vector().cbegin() + strings_ptr; }
-    const_iterator end() const { return string_token_vector().cbegin() + (strings_ptr + m_size); }
-    const_iterator cbegin() const { return string_token_vector().cbegin() + strings_ptr; }
-    const_iterator cend() const { return string_token_vector().cbegin() + (strings_ptr + m_size); }
-    reverse_iterator rbegin() { return string_token_vector().rend() - (strings_ptr + m_size); }
-    reverse_iterator rend() { return string_token_vector().rend() - strings_ptr; }
+    const_iterator begin() const { return m_ast->string_tokens.cbegin() + strings_ptr; }
+    const_iterator end() const { return m_ast->string_tokens.cbegin() + (strings_ptr + m_size); }
+    const_iterator cbegin() const { return m_ast->string_tokens.cbegin() + strings_ptr; }
+    const_iterator cend() const { return m_ast->string_tokens.cbegin() + (strings_ptr + m_size); }
+    reverse_iterator rbegin() { return m_ast->string_tokens.rend() - (strings_ptr + m_size); }
+    reverse_iterator rend() { return m_ast->string_tokens.rend() - strings_ptr; }
     const_reverse_iterator rbegin() const {
-        return string_token_vector().crend() - (strings_ptr + m_size);
+        return m_ast->string_tokens.crend() - (strings_ptr + m_size);
     }
-    const_reverse_iterator rend() const { return string_token_vector().crend() - strings_ptr; }
+    const_reverse_iterator rend() const { return m_ast->string_tokens.crend() - strings_ptr; }
     const_reverse_iterator crbegin() const {
-        return string_token_vector().crend() - (strings_ptr + m_size);
+        return m_ast->string_tokens.crend() - (strings_ptr + m_size);
     }
-    const_reverse_iterator crend() const { return string_token_vector().crend() - strings_ptr; }
+    const_reverse_iterator crend() const { return m_ast->string_tokens.crend() - strings_ptr; }
 
-    NodePtr<Array> pointer() const { return lib::detail::NodePtr_privates::Create<Array>(myindex); }
-    template <class T>
-    T& annotation() {
-        return this->m_ast.template annotation<T>(pointer());
-    }
-    template <class T>
-    const T& annotation() const {
-        return this->m_ast.template annotation<T>(pointer());
-    }
-    template <lib::concepts::is_ast NewAst>
-    Array<NewAst, std::string> update_annotations(NewAst& new_ast) const {
-        return detail::AnyAstNode_privates::create_array<Array<NewAst, std::string>>(
-            new_ast, m_size, strings_ptr, myindex);
-    }
+    NodePtr<Array> pointer() const { return lib::detail::NodePtr_privates::Create<NodePtr<Array>>(myindex); }
 
 private:
     struct private_tag_t {};
 
+    template <concepts::is_ast_primary TAst>
     static detail::ASTNewNodeInfo reserve_space(TAst& ast, uint32_t size) {
         return detail::AST_privates::emplace_back(ast, 0, size, false);
     }
 
-    template <std::ranges::sized_range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string>)
     Array(TAst& ast, detail::ASTNewNodeInfo reserved_space, Range&& range)
-        : m_ast{ast}, m_size{std::ranges::size(range)} {
+        : m_ast{&detail::AST_privates::core(ast)}, m_size{std::ranges::size(range)} {
         myindex = reserved_space.node_index;
         strings_ptr = reserved_space.strings_index;
         std::ranges::copy(
@@ -1920,7 +1873,7 @@ private:
         detail::AST_privates::tree(ast)[myindex] = {size(), {strings_ptr, 0, 0}};
     }
 
-    template <std::ranges::sized_range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string>)
     Array(TAst& ast, Range&& range, private_tag_t)
         : Array(ast, reserve_space(ast, std::ranges::size(range)), std::forward<Range>(range)) {}
@@ -1945,25 +1898,23 @@ private:
     };
 
 public:
-    template <std::ranges::sized_range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string>)
     Array(TAst& ast, Range&& range)
-        requires concepts::is_ast_primary<TAst>
         : Array(ast, std::forward<Range>(range), private_tag_t{}) {}
-    template <std::ranges::range Range>
+    template <concepts::is_ast_primary TAst, std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string> &&
                  !std::ranges::sized_range<Range>)
     Array(TAst& ast, Range&& range)
-        requires concepts::is_ast_primary<TAst>
         : Array(ast, MovableStrings(std::forward<Range>(range)), private_tag_t{}) {}
+    template <concepts::is_ast_primary TAst>
     Array(TAst& ast, std::initializer_list<std::string> lst)
-        requires concepts::is_ast_primary<TAst>
         : Array(ast, lst, private_tag_t{}) {}
+    template <concepts::is_ast_primary TAst>
     Array(TAst& ast, std::initializer_list<std::string_view> lst)
-        requires concepts::is_ast_primary<TAst>
         : Array(ast, MovableStrings(lst), private_tag_t{}) {}
+    template <concepts::is_ast_primary TAst>
     Array(TAst& ast, std::initializer_list<const char*> lst)
-        requires concepts::is_ast_primary<TAst>
         : Array(ast, MovableStrings(lst), private_tag_t{}) {}
 };
 
@@ -1978,34 +1929,15 @@ public:
     TArray get(TAst& ast) {
         return ast.get(*this);
     }
-    template <concepts::detail::default_constructible TAnnot, class... TAnnots>
-        requires concepts::detail::same_as_any_of<TAnnot, TAnnots...>
-    TAnnot& annotation(AST<TAnnots...>& ast) {
+    template <class TAnnot, concepts::ast_annotated_by<TAnnot> TAst>
+    TAnnot& annotation(TAst& ast) {
         return ast.template annotation<TAnnot>(*this);
     }
-    template <concepts::detail::default_constructible TAnnot, class... TAnnots>
-        requires concepts::detail::same_as_any_of<TAnnot, TAnnots...>
-    const TAnnot& annotation(const AST<TAnnots...>& ast) {
+    template <class TAnnot, concepts::ast_annotated_by<TAnnot> TAst>
+    const TAnnot& annotation(const TAst& ast) {
         return ast.template annotation<TAnnot>(*this);
     }
-    template <concepts::is_ast TNewAst>
-    detail::astptr_with_updated_annotations_t<NodePtr, TNewAst> update_annotations() const {
-        return detail::NodePtr_privates::Create<
-            detail::astptr_with_updated_annotations_t<NodePtr, TNewAst>>(index);
-    }
-    template <concepts::is_ast TNewAst>
-    detail::astptr_with_updated_annotations_t<NodePtr, TNewAst> update_annotations(
-        const TNewAst&) const {
-        return update_annotations<TNewAst>();
-    }
 };
-
-namespace traits {
-template <concepts::is_array TArray>
-struct ast_class_type<NodePtr<TArray>> {
-    static constexpr ASTClassType value = ASTClassType::ArrayPtr;
-};
-}  // namespace traits
 
 /**************/
 /* BNF Labels */
