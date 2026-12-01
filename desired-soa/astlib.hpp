@@ -843,42 +843,60 @@ struct ASTNewNodeInfo {
     uint32_t strings_index;
 };
 
+struct ASTCore {
+    std::vector<detail::ASTNodeItem> tree;
+    std::vector<std::string> string_tokens;
+    std::vector<uint32_t> extra;
+};
+
 struct AST_privates {
     template <concepts::is_ast_primary TAst>
+    static ASTCore& core(TAst& ast) {
+        return ast.core;
+    }
+    template <concepts::is_ast_primary TAst>
+    static const ASTCore& core(const TAst& ast) {
+        return ast.core;
+    }
+    template <concepts::is_ast_ref TAst>
+    static ASTCore& core(const TAst& ast) {
+        return *ast.core;
+    };
+    template <concepts::is_ast_primary TAst>
     static std::vector<detail::ASTNodeItem>& tree(TAst& ast) {
-        return ast.tree;
+        return ast.core.tree;
     }
     template <concepts::is_ast_primary TAst>
     static const std::vector<detail::ASTNodeItem>& tree(const TAst& ast) {
-        return ast.tree;
+        return ast.core.tree;
     }
     template <concepts::is_ast_ref TAst>
     static std::vector<detail::ASTNodeItem>& tree(const TAst& ast) {
-        return *ast.tree;
+        return ast.core->tree;
     }
     template <concepts::is_ast_primary TAst>
     static std::vector<std::string>& string_tokens(TAst& ast) {
-        return ast.string_tokens;
+        return ast.core.string_tokens;
     }
     template <concepts::is_ast_primary TAst>
     static const std::vector<std::string>& string_tokens(const TAst& ast) {
-        return ast.string_tokens;
+        return ast.core.string_tokens;
     }
     template <concepts::is_ast_ref TAst>
     static std::vector<std::string>& string_tokens(const TAst& ast) {
-        return *ast.string_tokens;
+        return ast.core->string_tokens;
     }
     template <concepts::is_ast_primary TAst>
     static std::vector<uint32_t>& extra(TAst& ast) {
-        return ast.extra;
+        return ast.core.extra;
     }
     template <concepts::is_ast_primary TAst>
     static const std::vector<uint32_t>& extra(const TAst& ast) {
-        return ast.extra;
+        return ast.core.extra;
     }
     template <concepts::is_ast_ref TAst>
     static std::vector<uint32_t>& extra(const TAst& ast) {
-        return *ast.extra;
+        return ast.core->extra;
     }
     template <class TAnnot, class... Annots>
         requires concepts::detail::same_as_any_of<TAnnot, Annots...>
@@ -923,9 +941,7 @@ class Array;
 template <concepts::detail::default_constructible... TAnnotations>
     requires(detail::pairwise_different_v<TAnnotations...>)
 class AST {
-    std::vector<detail::ASTNodeItem> tree;
-    std::vector<std::string> string_tokens;
-    std::vector<uint32_t> extra;
+    detail::ASTCore core;
     std::tuple<std::vector<TAnnotations>...> annots;
 
     template <class... TOtherAnnots>
@@ -939,12 +955,10 @@ public:
     AST() = default;
     template <class... TOtherAnnots>
     AST(AST<TOtherAnnots...>&& other)
-        : tree{std::move(detail::AST_privates::tree(other))},
-          string_tokens{std::move(detail::AST_privates::string_tokens(other))},
-          extra{std::move(detail::AST_privates::extra(other))},
+        : core{std::move(detail::AST_privates::core(other))},
           annots{transform_annotations(std::move(detail::AST_privates::annots_tuple(other)),
-                                       tree.size())} {}
-    uint32_t size() const { return tree.size(); }
+                                       core.tree.size())} {}
+    uint32_t size() const { return core.tree.size(); }
     template <concepts::detail::default_constructible... T>
         requires(sizeof...(T) > 0)
     AST<TAnnotations..., T...> annotate() && {
@@ -986,15 +1000,15 @@ template <concepts::detail::default_constructible... TAnnotations>
     requires(detail::pairwise_different_v<TAnnotations...>)
 detail::ASTNewNodeInfo AST<TAnnotations...>::emplace_back(uint32_t nextra, uint32_t nstrings,
                                                           bool needs_8byte_align) {
-    uint32_t res_index = tree.size();
-    tree.emplace_back();
-    if (needs_8byte_align && nextra && (extra.size() & 1)) {
-        extra.emplace_back();
+    uint32_t res_index = core.tree.size();
+    core.tree.emplace_back();
+    if (needs_8byte_align && nextra && (core.extra.size() & 1)) {
+        core.extra.emplace_back();
     }
-    uint32_t extra_index = extra.size();
-    uint32_t strings_index = string_tokens.size();
-    extra.resize(extra_index + nextra);
-    string_tokens.resize(strings_index + nstrings);
+    uint32_t extra_index = core.extra.size();
+    uint32_t strings_index = core.string_tokens.size();
+    core.extra.resize(extra_index + nextra);
+    core.string_tokens.resize(strings_index + nstrings);
     [this]<size_t... Indices>(std::index_sequence<Indices...>) {
         (std::get<Indices>(annots).emplace_back(), ...);
     }(std::make_index_sequence<sizeof...(TAnnotations)>());
@@ -1039,22 +1053,16 @@ struct is_ast_annotated_by<AST<RealAnnots...>, NeededAnnots...> {
 template <class... TAnnotations>
 class ASTRef {
     friend detail::AST_privates;
-    std::vector<detail::ASTNodeItem>* tree;
-    std::vector<std::string>* string_tokens;
-    std::vector<uint32_t>* extra;
+    detail::ASTCore* core;
     std::tuple<std::vector<TAnnotations>*...> annots;
 
 public:
     template <concepts::ast_annotated_by<TAnnotations...> TAst>
     ASTRef(TAst& ast)
-        : tree{&detail::AST_privates::tree(ast)},
-          string_tokens{&detail::AST_privates::string_tokens(ast)},
-          extra{&detail::AST_privates::extra(ast)},
+        : core{&detail::AST_privates::core(ast)},
           annots{&detail::AST_privates::annots<TAnnotations>(ast)...} {}
     ASTRef() = delete;
-    uint32_t size() const {
-        return tree->size();
-    }
+    uint32_t size() const { return core->tree.size(); }
 
     template <class TAnnot, concepts::is_node_ptr TPtr>
         requires(std::same_as<TAnnot, TAnnotations> || ...)
@@ -2422,8 +2430,8 @@ TPtr deep_copy(TSourceAst& source_ast, TDestAst& dest_ast, TPtr ptr) {
                     return static_cast<const array_t&>(obj);
             }(arr);
             static_assert(concepts::is_node_ptr<std::ranges::range_value_t<array_t>>);
-            static_assert(
-                concepts::is_node_ptr<std::ranges::range_value_t<decltype(optionally_movable_arr)>>);
+            static_assert(concepts::is_node_ptr<
+                          std::ranges::range_value_t<decltype(optionally_movable_arr)>>);
             static_assert(concepts::is_node_ptr<std::ranges::range_value_t<
                               decltype(optionally_movable_arr | std::views::transform(rec_copy))>>);
             if constexpr (TOrder == DFSOrder::PreOrder) {
@@ -2515,7 +2523,7 @@ inline std::optional<TLabel> AST<TAnnotations...>::checked_get(NodePtr<TLs...> p
     else {
         uint32_t index = detail::NodePtr_privates::Index(ptr);
         static constexpr int NeedTag = detail::pack_find_v<TLabel, TLs...>;
-        if (NeedTag != -1 && (int)tree[index].info == NeedTag)
+        if (NeedTag != -1 && (int)core.tree[index].info == NeedTag)
             return {detail::AnyAstNode_privates::create_label<TLabel>(*this, index)};
         else
             return {};
@@ -2586,7 +2594,7 @@ inline std::optional<TLabel> ASTRef<TAnnotations...>::checked_get(NodePtr<TLs...
     else {
         uint32_t index = detail::NodePtr_privates::Index(ptr);
         static constexpr int NeedTag = detail::pack_find_v<TLabel, TLs...>;
-        if (NeedTag != -1 && (int)(*tree)[index].info == NeedTag)
+        if (NeedTag != -1 && (int)(core->tree)[index].info == NeedTag)
             return {detail::AnyAstNode_privates::create_label<TLabel>(*this, index)};
         else
             return {};

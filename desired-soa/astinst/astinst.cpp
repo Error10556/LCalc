@@ -55,4 +55,17 @@ template lib::NodePtr<LC::ListExpr<lib::AST<TravTime>>> lib::deep_copy<lib::DFSO
 template lib::NodePtr<LC::ListExpr<lib::AST<TravTime>>> lib::deep_copy<lib::DFSOrder::PostOrder, true, lib::AST<TravTime>, lib::AST<TravTime>, lib::NodePtr<LC::ListExpr<lib::AST<TravTime>>>>(lib::AST<TravTime>&, lib::AST<TravTime>&, lib::NodePtr<LC::ListExpr<lib::AST<TravTime>>> ptr);
 
 
+template class lib::ASTRef<>;
+namespace LC {
+template class Abstraction<lib::ASTRef<>>;
+template class Application<lib::ASTRef<>>;
+template class Variable<lib::ASTRef<>>;
+template class StringExpr<lib::ASTRef<>>;
+template class IntegerExpr<lib::ASTRef<>>;
+template class DoubleExpr<lib::ASTRef<>>;
+template class CharExpr<lib::ASTRef<>>;
+template class SpecialExpr<lib::ASTRef<>>;
+template class AProgram<lib::ASTRef<>>;
+}
+
 }

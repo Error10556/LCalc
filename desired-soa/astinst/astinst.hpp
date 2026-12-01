@@ -31,6 +31,19 @@ extern template class SpecialExpr<lib::AST<TravTime>>;
 extern template class AProgram<lib::AST<TravTime>>;
 }
 
+extern template class lib::ASTRef<>;
+namespace LC {
+extern template class Abstraction<lib::ASTRef<>>;
+extern template class Application<lib::ASTRef<>>;
+extern template class Variable<lib::ASTRef<>>;
+extern template class StringExpr<lib::ASTRef<>>;
+extern template class IntegerExpr<lib::ASTRef<>>;
+extern template class DoubleExpr<lib::ASTRef<>>;
+extern template class CharExpr<lib::ASTRef<>>;
+extern template class SpecialExpr<lib::ASTRef<>>;
+extern template class AProgram<lib::ASTRef<>>;
+}
+
 extern template LC::Program<lib::AST<>> lib::deep_copy<lib::DFSOrder::PreOrder, false, lib::AST<>, lib::AST<>, LC::Program<lib::AST<>>>(lib::AST<>&, lib::AST<>&, LC::Program<lib::AST<>> ptr);
 extern template LC::Program<lib::AST<>> lib::deep_copy<lib::DFSOrder::PreOrder, true, lib::AST<>, lib::AST<>, LC::Program<lib::AST<>>>(lib::AST<>&, lib::AST<>&, LC::Program<lib::AST<>> ptr);
 extern template LC::Program<lib::AST<>> lib::deep_copy<lib::DFSOrder::PostOrder, false, lib::AST<>, lib::AST<>, LC::Program<lib::AST<>>>(lib::AST<>&, lib::AST<>&, LC::Program<lib::AST<>> ptr);
