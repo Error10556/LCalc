@@ -29,6 +29,7 @@ Precedence is always resolved by enclosing a term in parentheses '()'.
 #include <string_view>
 
 #include "ast.hpp"
+#include "astinst/astinst.hpp"
 
 namespace ast::printing::LC {
 
