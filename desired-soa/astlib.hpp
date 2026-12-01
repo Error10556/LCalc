@@ -793,7 +793,7 @@ struct lbnf_name;
 
 template <>
 struct lbnf_name<std::string> {
-    static constexpr std::string get_name() { return "Stringlike"; }
+    static constexpr std::string get_name() { return "<stringlike>"; }
 };
 
 template <>
