@@ -1115,6 +1115,9 @@ class NodePtr {
     static_assert(false, "This kind of AST pointer is not supported");
 };
 
+template <concepts::is_array TArray>
+class NodePtr<TArray>;
+
 namespace detail {
 struct NodePtr_privates {
     template <concepts::is_node_ptr TPtr>
@@ -1126,6 +1129,7 @@ struct NodePtr_privates {
         return TPtr(index);
     }
 };
+
 }  // namespace detail
 
 /************************/
@@ -1228,16 +1232,6 @@ public:
         requires concepts::detail::same_as_any_of<TAnnot, TAnnots...>
     const TAnnot& annotation(const AST<TAnnots...>& ast) {
         return ast.template annotation<TAnnot>(*this);
-    }
-    template <concepts::is_ast TNewAst>
-    detail::astptr_with_updated_annotations_t<NodePtr, TNewAst> update_annotations() const {
-        return detail::NodePtr_privates::Create<
-            detail::astptr_with_updated_annotations_t<NodePtr, TNewAst>>(index);
-    }
-    template <concepts::is_ast TNewAst>
-    detail::astptr_with_updated_annotations_t<NodePtr, TNewAst> update_annotations(
-        const TNewAst&) const {
-        return update_annotations<TNewAst>();
     }
 };
 
@@ -1369,6 +1363,27 @@ struct ast_class_type<NodePtr<TArray>> {
 };
 
 }  // namespace traits
+
+template <concepts::is_array TArray>
+class NodePtr<TArray> {
+    uint32_t index;
+    NodePtr(uint32_t index) : index{index} {}
+    friend detail::NodePtr_privates;
+
+public:
+    template <concepts::is_ast TAst>
+    TArray get(TAst& ast) {
+        return ast.get(*this);
+    }
+    template <class TAnnot, concepts::ast_annotated_by<TAnnot> TAst>
+    TAnnot& annotation(TAst& ast) {
+        return ast.template annotation<TAnnot>(*this);
+    }
+    template <class TAnnot, concepts::ast_annotated_by<TAnnot> TAst>
+    const TAnnot& annotation(const TAst& ast) {
+        return ast.template annotation<TAnnot>(*this);
+    }
+};
 
 namespace detail {
 template <concepts::is_ast TAst, class... Ts>
@@ -1763,19 +1778,20 @@ public:
         return detail::NodePtr_privates::Create<NodePtr<Array>>(this->myindex);
     }
 
-    using base_t::at;
-    using base_t::ItemRefWrapper;
-    using base_t::iterator;
-    using base_t::operator[];
     using base_t::begin;
     using base_t::cbegin;
     using base_t::cend;
     using base_t::crbegin;
     using base_t::crend;
-    using base_t::empty;
     using base_t::end;
     using base_t::rbegin;
     using base_t::rend;
+
+    using base_t::at;
+    using typename base_t::ItemRefWrapper;
+    using typename base_t::iterator;
+    using base_t::operator[];
+    using base_t::empty;
     using base_t::size;
 
     template <concepts::is_ast_primary TAst, std::ranges::range Range>
@@ -1789,11 +1805,6 @@ public:
     Array(TAst& ast, Tokens... tks)
         : base_t(ast, tks...) {}
 };
-
-template<>
-class Array<std::string>;
-
-constexpr auto v = traits::ast_class_type_v<NodePtr<Array<std::string>>>;
 
 template<>
 class Array<std::string> {
@@ -1916,27 +1927,6 @@ public:
     template <concepts::is_ast_primary TAst>
     Array(TAst& ast, std::initializer_list<const char*> lst)
         : Array(ast, MovableStrings(lst), private_tag_t{}) {}
-};
-
-template <concepts::is_array TArray>
-class NodePtr<TArray> {
-    uint32_t index;
-    NodePtr(uint32_t index) : index{index} {}
-    friend detail::NodePtr_privates;
-
-public:
-    template <concepts::is_ast TAst>
-    TArray get(TAst& ast) {
-        return ast.get(*this);
-    }
-    template <class TAnnot, concepts::ast_annotated_by<TAnnot> TAst>
-    TAnnot& annotation(TAst& ast) {
-        return ast.template annotation<TAnnot>(*this);
-    }
-    template <class TAnnot, concepts::ast_annotated_by<TAnnot> TAst>
-    const TAnnot& annotation(const TAst& ast) {
-        return ast.template annotation<TAnnot>(*this);
-    }
 };
 
 /**************/
