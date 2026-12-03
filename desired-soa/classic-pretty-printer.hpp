@@ -45,8 +45,6 @@ class ClassicPrettyPrinter {
     ClassicPrettyPrinter& SimplePut(std::string_view);
 
 public:
-    using TAst = lib::ASTRef<>;
-
     ClassicPrettyPrinter(std::ostream& out, unsigned int tabSize = 4)
         : out{out}, tabSize{tabSize} {}
 
@@ -83,20 +81,20 @@ public:
     ClassicPrettyPrinter& PutString(const String&);
     ClassicPrettyPrinter& PutSpecialBegin(const SpecialBegin&);
     ClassicPrettyPrinter& PutSpecialEnd(const SpecialEnd&);
-    ClassicPrettyPrinter& Put(TAst& ast, const Expr<TAst>&,
+    ClassicPrettyPrinter& Put(lib::ASTRef<> ast, const Expr&,
                               int coercLvl);  // Returns with current lvl
-    ClassicPrettyPrinter& Put(TAst& ast, const Program<TAst>&,
+    ClassicPrettyPrinter& Put(lib::ASTRef<> ast, const Program&,
                               int coercLvl);  // Returns with current lvl
-    ClassicPrettyPrinter& Put(const Variable<TAst>&);
-    ClassicPrettyPrinter& Put(const Application<TAst>&);
-    ClassicPrettyPrinter& Put(const Abstraction<TAst>&);
-    ClassicPrettyPrinter& Put(const StringExpr<TAst>&);
-    ClassicPrettyPrinter& Put(const IntegerExpr<TAst>&);
-    ClassicPrettyPrinter& Put(const DoubleExpr<TAst>&);
-    ClassicPrettyPrinter& Put(const CharExpr<TAst>&);
-    ClassicPrettyPrinter& Put(const SpecialExpr<TAst>&);
-    ClassicPrettyPrinter& Put(const AProgram<TAst>&);
-    ClassicPrettyPrinter& Put(const ListExpr<TAst>&);
+    ClassicPrettyPrinter& Put(const Variable&);
+    ClassicPrettyPrinter& Put(const Application&);
+    ClassicPrettyPrinter& Put(const Abstraction&);
+    ClassicPrettyPrinter& Put(const StringExpr&);
+    ClassicPrettyPrinter& Put(const IntegerExpr&);
+    ClassicPrettyPrinter& Put(const DoubleExpr&);
+    ClassicPrettyPrinter& Put(const CharExpr&);
+    ClassicPrettyPrinter& Put(const SpecialExpr&);
+    ClassicPrettyPrinter& Put(const AProgram&);
+    ClassicPrettyPrinter& Put(const ListExpr&);
     ClassicPrettyPrinter& operator()(const std::string& s) {
         PutToken(s);
         return *this;
@@ -113,51 +111,51 @@ public:
         Put(i);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(TAst& ast, const Expr<TAst>& v) {
+    ClassicPrettyPrinter& operator()(lib::ASTRef<> ast, const Expr& v) {
         Put(ast, v, 0);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(const Variable<TAst>& v) {
+    ClassicPrettyPrinter& operator()(const Variable& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(const Application<TAst>& v) {
+    ClassicPrettyPrinter& operator()(const Application& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(const Abstraction<TAst>& v) {
+    ClassicPrettyPrinter& operator()(const Abstraction& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(const StringExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator()(const StringExpr& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(const IntegerExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator()(const IntegerExpr& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(const DoubleExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator()(const DoubleExpr& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(const CharExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator()(const CharExpr& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(const SpecialExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator()(const SpecialExpr& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(TAst& ast, const Program<TAst>& v) {
+    ClassicPrettyPrinter& operator()(lib::ASTRef<> ast, const Program& v) {
         Put(ast, v, 0);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(const AProgram<TAst>& v) {
+    ClassicPrettyPrinter& operator()(const AProgram& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator()(const ListExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator()(const ListExpr& v) {
         Put(v);
         return *this;
     }
@@ -181,43 +179,43 @@ public:
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator<<(const Variable<TAst>& v) {
+    ClassicPrettyPrinter& operator<<(const Variable& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator<<(const Application<TAst>& v) {
+    ClassicPrettyPrinter& operator<<(const Application& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator<<(const Abstraction<TAst>& v) {
+    ClassicPrettyPrinter& operator<<(const Abstraction& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator<<(const StringExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator<<(const StringExpr& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator<<(const IntegerExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator<<(const IntegerExpr& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator<<(const DoubleExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator<<(const DoubleExpr& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator<<(const CharExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator<<(const CharExpr& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator<<(const SpecialExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator<<(const SpecialExpr& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator<<(const AProgram<TAst>& v) {
+    ClassicPrettyPrinter& operator<<(const AProgram& v) {
         Put(v);
         return *this;
     }
-    ClassicPrettyPrinter& operator<<(const ListExpr<TAst>& v) {
+    ClassicPrettyPrinter& operator<<(const ListExpr& v) {
         Put(v);
         return *this;
     }

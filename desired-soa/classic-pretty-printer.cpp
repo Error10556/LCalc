@@ -154,7 +154,7 @@ ClassicPrettyPrinter& ClassicPrettyPrinter::PutSpecialEnd(const SpecialEnd& v) {
     return PutToken(v);
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(TAst& ast, const Expr<TAst>& v, int coercLvl) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(lib::ASTRef<> ast, const Expr& v, int coercLvl) {
     int cur = coercionLevel;
     coercionLevel = coercLvl;
     ast.visit(v)(*this);
@@ -162,7 +162,7 @@ ClassicPrettyPrinter& ClassicPrettyPrinter::Put(TAst& ast, const Expr<TAst>& v, 
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(TAst& ast, const Program<TAst>& v, int coercLvl) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(lib::ASTRef<> ast, const Program& v, int coercLvl) {
     int cur = coercionLevel;
     coercionLevel = coercLvl;
     ast.visit(v)(*this);
@@ -170,14 +170,14 @@ ClassicPrettyPrinter& ClassicPrettyPrinter::Put(TAst& ast, const Program<TAst>& 
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const Variable<TAst>& v) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const Variable& v) {
     BNFC_ASTLIB_PRINT_IF_BAD_COERC("(");
     PutToken(v.Ident_());
     BNFC_ASTLIB_PRINT_IF_BAD_COERC(")");
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const Application<TAst>& v) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const Application& v) {
     BNFC_ASTLIB_PRINT_IF_BAD_COERC("(");
     Put(v.ast(), v.Expr_1(), 1);
     Put(v.ast(), v.Expr_2(), 2);
@@ -185,7 +185,7 @@ ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const Application<TAst>& v) {
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const Abstraction<TAst>& v) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const Abstraction& v) {
     BNFC_ASTLIB_PRINT_IF_BAD_COERC("(");
     PutToken("l");
     PutToken(v.Ident_());
@@ -195,7 +195,7 @@ ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const Abstraction<TAst>& v) {
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const StringExpr<TAst>& v) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const StringExpr& v) {
     BNFC_ASTLIB_PRINT_IF_BAD_COERC("(");
     PutToken("str:");
     PutString(v.String_());
@@ -203,7 +203,7 @@ ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const StringExpr<TAst>& v) {
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const IntegerExpr<TAst>& v) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const IntegerExpr& v) {
     BNFC_ASTLIB_PRINT_IF_BAD_COERC("(");
     PutToken("int:");
     Put(v.Integer_());
@@ -211,7 +211,7 @@ ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const IntegerExpr<TAst>& v) {
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const DoubleExpr<TAst>& v) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const DoubleExpr& v) {
     BNFC_ASTLIB_PRINT_IF_BAD_COERC("(");
     PutToken("dbl:");
     Put(v.Double_());
@@ -219,7 +219,7 @@ ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const DoubleExpr<TAst>& v) {
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const CharExpr<TAst>& v) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const CharExpr& v) {
     BNFC_ASTLIB_PRINT_IF_BAD_COERC("(");
     PutToken("chr:");
     Put(v.Char_());
@@ -227,7 +227,7 @@ ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const CharExpr<TAst>& v) {
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const SpecialExpr<TAst>& v) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const SpecialExpr& v) {
     BNFC_ASTLIB_PRINT_IF_BAD_COERC("(");
     PutToken(v.SpecialBegin_());
     Put(v.ast(), v.Expr_(), 0);
@@ -236,14 +236,14 @@ ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const SpecialExpr<TAst>& v) {
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const AProgram<TAst>& v) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const AProgram& v) {
     BNFC_ASTLIB_PRINT_IF_BAD_COERC("(");
-    Put(v.ListExpr_().get(v.ast()));
+    Put(v.ast().get(v.ListExpr_()));
     BNFC_ASTLIB_PRINT_IF_BAD_COERC(")");
     return *this;
 }
 
-ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const ListExpr<TAst>& v) {
+ClassicPrettyPrinter& ClassicPrettyPrinter::Put(const ListExpr& v) {
     if (v.empty()) {
     } else {
         auto last = std::prev(v.cend());

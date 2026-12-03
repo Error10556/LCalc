@@ -71,7 +71,7 @@ class AST<TAnnotations...>
 ├── const TAnnot& annotation<TAnnot>(TPtr node_pointer) const
 │     Accesses an annotation object of a syntax node identified by node_pointer.
 │
-├── Visit<AST, TPtr...> visit(TPtr... ptrs)
+├── Visit<TPtr...> visit(TPtr... ptrs)
 │     Allows dynamic dispatch on one or more polymorphic syntax nodes (see operator|).
 │
 ├── TLabel unchecked_get<TLabel>(TPtr ptr)
@@ -123,7 +123,7 @@ class ASTRef<TAnnotations...>
 ├── TAnnot& annotation<TAnnot>(TPtr node_pointer) const
 │     Accesses an annotation object of a syntax node identified by node_pointer.
 │
-├── Visit<AST, TPtr...> visit(TPtr... ptrs) const
+├── Visit<TPtr...> visit(TPtr... ptrs) const
 │     Allows dynamic dispatch on one or more polymorphic syntax nodes (see operator|).
 │
 ├── TLabel unchecked_get<TLabel>(TPtr ptr) const
@@ -162,7 +162,7 @@ class NodePtr<...>
 │ 3. NodePtr<TArray>
 │    A pointer to a BNFC list.
 │
-├── Visit<TAst, NodePtr> visit(TAst& ast) const  (if specialization 1 or 2)
+├── Visit<NodePtr> visit(TAst& ast) const  (if specialization 1 or 2)
 │     Allows dynamic dispatch.
 │
 ├── TLabel unchecked_get<TLabel>(TAst& ast)     (if specialization 1)
@@ -187,11 +187,11 @@ class NodePtr<...>
 └── NodePtr<...> update_annotations(const TNewAst&) const
       Returns the same pointer for the AST with new annotations.
 
-class Visit<TAst, TVariantPtr...>
+class Visit<TVariantPtr...>
 │ Contains the AST object reference and the pointers.
 │ Used to dynamically dispatch visitation of one or several polymorphic nodes.
 │
-├── Visit(TAst& ast, TVariantPtr... pointers)
+├── Visit(AST or ASTRef& ast, TVariantPtr... pointers)
 │     Stores the reference and the node addresses;
 │     does not determine dynamic types of nodes.
 │
@@ -989,7 +989,7 @@ public:
 
     template <concepts::is_variant_ptr... TPtr>
         requires(sizeof...(TPtr) > 0)
-    inline Visit<AST, TPtr...> visit(TPtr... ptrs) {
+    inline Visit<TPtr...> visit(TPtr... ptrs) {
         return {*this, ptrs...};
     }
     template <concepts::is_label TLabel, concepts::is_label... TLs>
@@ -1087,7 +1087,7 @@ public:
 
     template <concepts::is_variant_ptr... TPtr>
         requires(sizeof...(TPtr) > 0)
-    inline Visit<ASTRef, TPtr...> visit(TPtr... ptrs) const {
+    inline Visit<TPtr...> visit(TPtr... ptrs) const {
         return {const_cast<ASTRef&>(*this), ptrs...};
     }
     template <concepts::is_label TLabel, concepts::is_label... TLs>
@@ -1198,7 +1198,7 @@ class NodePtr<Ts...> {
 
 public:
     template <concepts::is_ast TAst>
-    Visit<TAst, NodePtr> visit(TAst& ast) const {
+    Visit<NodePtr> visit(TAst& ast) const {
         return {ast, *this};
     }
     template <concepts::detail::same_as_any_of<Ts...> TLabel, concepts::is_ast TAst>
@@ -1229,7 +1229,7 @@ class NodePtr<TLabel> {
 
 public:
     template <concepts::is_ast TAst>
-    Visit<TAst, NodePtr> visit(TAst& ast) const {
+    Visit<NodePtr> visit(TAst& ast) const {
         return {ast, *this};
     }
     template <concepts::is_ast TAst>
