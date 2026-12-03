@@ -31,19 +31,20 @@ using Bool = bool
 == namespace ast::lib { ============================================================================
   Abstractions accessible to the user and automatically used by the generator.
 
-auto deep_copy<DFSOrder = PreOrder, MoveStrings = false>
-    (concepts::is_ast auto& source_ast, concepts::is_ast auto& dest_ast,
-        concepts::is_ast_ptr auto ptr) -> decltype(ptr)
+auto deep_copy<DFSOrder = PreOrder, Move = false>
+    (concepts::is_ast auto& source_ast, concepts::is_ast_primary auto& dest_ast,
+        concepts::is_node_ptr auto ptr) -> decltype(ptr)
   Copies the subtree. The source and destination AST data structures may be the same.
   New nodes will be stored in depth-first pre- or post-order depending on the DFSOrder
   template value parameter.
-  If MoveStrings is true, string token values will be moved to the destination instead of copied.
+  If Move is true, string token values and annotations will be `std::move`d to the destination.
   Returns the pointer to the cloned subtree root in dest_ast.
 
-auto shallow_copy<MoveStrings = false>
-    (concepts::is_ast auto& ast, concepts::is_ast_ptr auto ptr) -> decltype(ptr)
+auto shallow_copy<Move = false>
+    (concepts::is_ast_primary auto& ast, concepts::is_node_ptr auto ptr) -> decltype(ptr)
   Copies just the node identified by ptr, re-using the pointers used by that node.
-  Token values, however, will be copied or moved.
+  Token and annotation values, however, will be copied or `std::move`d,
+  depending on the value of Move.
   Returns the pointer to the cloned node.
 
 class AST<TAnnotations...>
@@ -92,20 +93,21 @@ class AST<TAnnotations...>
 └── std::pair<AST, TPtr> preorder(TPtr ptr) &&
       Returns a subtree of this tree rooted at the node identified by ptr, with the nodes
       ordered in depth-first pre-order.
-      If called on a non-const rvalue, moves the values of string literals;
+      If called on a non-const rvalue, moves the values of string literals and annotations;
       the current AST object should be discarded after the call.
       If not, copies values of involved string literals.
       The returned pair contains the subtree as a separate AST and
       the root node pointer for the returned tree.
 
 class ASTRef<TAnnotations...>
-│ References an existing AST object (see above).
+│ References a mutable existing AST object (see above).
 │ The pack of annotations may be a subset of the full set of types in the original AST.
 │ Useful to limit the number of template instantiations of algorithms templated on an AST
 │ (for example, pretty-printers do not access annotations anyway, so they may accept an ASTRef<>
 │ of the real AST object, which may be annotated arbitrarily).
-│ ASTRef satisfies 'concepts::is_ast'; therefore, it can be used with accessors
+│ ASTRef satisfies 'concepts::is_ast'; therefore, accessors can work with it
 │ (see LabelledRuleObject and Array).
+│ Does not allow to create new nodes.
 │
 ├── ASTRef(AST<TSupersetOfAnnotations...>&)
 ├── ASTRef(ASTRef<TSupersetOfAnnotations...>&)
@@ -139,12 +141,12 @@ class ASTRef<TAnnotations...>
 ├── TArray get(NodePtr<TArray> ptr) const
 │     Returns a list accessor.
 │
-└── std::pair<AST, TPtr> preorder<bool MoveStrings = false>(TPtr ptr) const
+└── std::pair<AST, TPtr> preorder<bool Move = false>(TPtr ptr) const
       Returns a subtree of this tree rooted at the node identified by ptr, with the nodes
       ordered in depth-first pre-order.
-      If 'MoveStrings' is 'true', moves the values of string literals;
-      the referenced AST object should be discarded after the call.
-      If not, copies values of involved string literals.
+      If 'Move' is 'true', moves the values of string literals and annotations;
+      the referenced AST object should be discarded after the call, alongside any references to it.
+      If not, copies values of involved string literals and annotations.
       The returned pair contains the subtree as a separate AST and
       the root node pointer for the returned tree.
 
@@ -241,8 +243,18 @@ class Array<TAst, TItem>
 │     If TItem == std::string, implements all operators.
 │
 ├── struct ItemRefWrapper  (provided if TItem != std::string)
-│     Returned instead of non-const item references.
-│     Invalidated after any change has been made to the AST structure!
+│   │ Returned instead of non-const item references.
+│   │ Invalidated after any change has been made to the AST structure!
+│   │ This is necessary because we have to implement cache write-through and, in case of TItem being
+│   │ a NodePtr, to cast raw indices to typed pointers.
+│   │
+│   ├── TItem read() const
+│   ├── operator TItem() const
+│   │     Gets the list item.
+│   │
+│   ├── void assign(TItem)
+│   └── ItemRefWrapper& operator=(TItem)
+│         Assigns to the list item.
 │
 ├── ItemRefWrapper     at(uint32_t index)        (if TItem != std::string)
 ├── TItem              at(uint32_t index) const  (if TItem != std::string)
@@ -309,8 +321,8 @@ enum class ASTClassType
 ├── ArrayPtr    = pointer (NodePtr) to a list of nodes or tokens
 ├── Array       = accessor representing a list of nodes or tokens
 ├── Label       = accessor representing a node of known type (LBNF labelled rule)
-├── StringToken = any token represented as a std::string
-├── ScalarToken = any token represented as a fundamental type
+├── StringToken = any token represented as a std::string (Ident, String, and custom tokens)
+├── ScalarToken = any token represented as a fundamental type (Double, Integer, Bool, Char)
 └── Unknown     = the type is unrelated
 
 ASTClassType ast_class_type_v<T>
@@ -325,6 +337,7 @@ int lbnf_coercion_level_v<TLabel/TArray>
 
 std::string lbnf_name<T>::get_name() requires (ast_class_type_v<T> != Unknown)
   The name of a BNFC-generated type as seen in the grammar file.
+  Returns "<stringlike>" when ast_class_type_v<T> is StringToken.
 
 uint32_t type_tag_of_v<TLabel>
   The rule index in the LBNF category that the labelled rule belongs to.
@@ -333,8 +346,8 @@ uint32_t type_tag_of_v<TLabel>
 using array_value_t<TArray>
   The type of items in the array.
 
-bool is_ast_annotated_by_v<Ast<...>, Annotations...>
-  True iff the AST instantiation contains each of the listed annotation structs.
+bool is_ast_annotated_by_v<AST<...> or ASTRef<...>, Annotations...>
+  True iff the AST or ASTRef instantiation contains each of the listed annotation structs.
 
 }  // namespace ast::lib::traits
 
@@ -1088,7 +1101,7 @@ public:
     template <concepts::is_array TArray>
     inline TArray get(NodePtr<TArray> ptr) const;
 
-    template <bool MoveStrings = false, concepts::is_node_ptr TPtr>
+    template <bool Move = false, concepts::is_node_ptr TPtr>
     inline std::pair<AST<TAnnotations...>, TPtr> preorder(TPtr root) const;
 };
 
@@ -1331,31 +1344,11 @@ auto Visit<TAst, TNodePtr...>::operator()(Visitor&& visitor)
     return vtable[totalindex](std::forward<Visitor>(visitor), ast, indices);
 }
 
-/**********/
-/* Arrays */
-/**********/
-
-template <class>
-class Array {
-    static_assert(false, "Arrays of this type are not supported in the AST");
-};
+/**********************/
+/* Array Node Pointer */
+/**********************/
 
 namespace traits {
-template <class Item>
-struct ast_class_type<Array<Item>> {
-    static constexpr ASTClassType value = ASTClassType::Array;
-};
-template <class T>
-struct array_value<Array<T>> {
-    using value_t = T;
-};
-template <class T>
-struct lbnf_name<Array<T>> {
-public:
-    static constexpr std::string get_name() {
-        return std::string("List") + lbnf_name<T>::get_name();
-    }
-};
 
 template <concepts::is_array TArray>
 struct ast_class_type<NodePtr<TArray>> {
@@ -1384,6 +1377,34 @@ public:
         return ast.template annotation<TAnnot>(*this);
     }
 };
+
+/**********/
+/* Arrays */
+/**********/
+
+template <class>
+class Array {
+    static_assert(false, "Arrays of this type are not supported in the AST");
+};
+
+namespace traits {
+template <class Item>
+struct ast_class_type<Array<Item>> {
+    static constexpr ASTClassType value = ASTClassType::Array;
+};
+template <class T>
+struct array_value<Array<T>> {
+    using value_t = T;
+};
+template <class T>
+struct lbnf_name<Array<T>> {
+public:
+    static constexpr std::string get_name() {
+        return std::string("List") + lbnf_name<T>::get_name();
+    }
+};
+
+}  // namespace traits
 
 namespace detail {
 template <concepts::is_ast TAst, class... Ts>
@@ -1758,8 +1779,7 @@ public:
     Array(TAst& ast, std::initializer_list<Item> items)
         : base_t(ast, items | ExtractIndicesFromPointers) {}
     template <concepts::is_ast_primary TAst, std::same_as<Item>... Items>
-    Array(TAst& ast, Items... items)
-        : base_t(ast, detail::NodePtr_privates::Index(items)...) {}
+    Array(TAst& ast, Items... items) : base_t(ast, detail::NodePtr_privates::Index(items)...) {}
 };
 
 template <concepts::is_scalar_token Token>
@@ -1778,14 +1798,16 @@ public:
         return detail::NodePtr_privates::Create<NodePtr<Array>>(this->myindex);
     }
 
+    // clang-format off
     using base_t::begin;
+    using base_t::end;
     using base_t::cbegin;
     using base_t::cend;
-    using base_t::crbegin;
-    using base_t::crend;
-    using base_t::end;
     using base_t::rbegin;
     using base_t::rend;
+    using base_t::crbegin;
+    using base_t::crend;
+    // clang-format on
 
     using base_t::at;
     using typename base_t::ItemRefWrapper;
@@ -1796,17 +1818,14 @@ public:
 
     template <concepts::is_ast_primary TAst, std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, Token>)
-    Array(TAst& ast, Range&& range)
-        : base_t(ast, std::forward<Range>(range)) {}
+    Array(TAst& ast, Range&& range) : base_t(ast, std::forward<Range>(range)) {}
     template <concepts::is_ast_primary TAst>
-    Array(TAst& ast, std::initializer_list<Token> items)
-        : base_t(ast, items) {}
+    Array(TAst& ast, std::initializer_list<Token> items) : base_t(ast, items) {}
     template <concepts::is_ast_primary TAst, std::same_as<Token>... Tokens>
-    Array(TAst& ast, Tokens... tks)
-        : base_t(ast, tks...) {}
+    Array(TAst& ast, Tokens... tks) : base_t(ast, tks...) {}
 };
 
-template<>
+template <>
 class Array<std::string> {
     // ast node: {size, {strings_ptr, 0, 0}}
     detail::ASTCore* m_ast;
@@ -1862,7 +1881,9 @@ public:
     }
     const_reverse_iterator crend() const { return m_ast->string_tokens.crend() - strings_ptr; }
 
-    NodePtr<Array> pointer() const { return lib::detail::NodePtr_privates::Create<NodePtr<Array>>(myindex); }
+    NodePtr<Array> pointer() const {
+        return lib::detail::NodePtr_privates::Create<NodePtr<Array>>(myindex);
+    }
 
 private:
     struct private_tag_t {};
@@ -1911,16 +1932,14 @@ private:
 public:
     template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string>)
-    Array(TAst& ast, Range&& range)
-        : Array(ast, std::forward<Range>(range), private_tag_t{}) {}
+    Array(TAst& ast, Range&& range) : Array(ast, std::forward<Range>(range), private_tag_t{}) {}
     template <concepts::is_ast_primary TAst, std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string> &&
                  !std::ranges::sized_range<Range>)
     Array(TAst& ast, Range&& range)
         : Array(ast, MovableStrings(std::forward<Range>(range)), private_tag_t{}) {}
     template <concepts::is_ast_primary TAst>
-    Array(TAst& ast, std::initializer_list<std::string> lst)
-        : Array(ast, lst, private_tag_t{}) {}
+    Array(TAst& ast, std::initializer_list<std::string> lst) : Array(ast, lst, private_tag_t{}) {}
     template <concepts::is_ast_primary TAst>
     Array(TAst& ast, std::initializer_list<std::string_view> lst)
         : Array(ast, MovableStrings(lst), private_tag_t{}) {}
@@ -2075,14 +2094,6 @@ public:
     static constexpr BytePos PointerPos(size_t index) { return get<0>(ScalarsLayout)[index]; }
 };
 
-// using l_t = LabelLayout<false, 2, 1, 0, 0, 0, 0>;
-// static_assert(l_t::PlaceToStoreNodeIndex == 12);
-// static_assert(l_t::Needs8ByteAlignment == false);
-// static_assert(l_t::ExtraSpaceInts == 0);
-// // static_assert(l_t::ExtraPtrOffset() == 0);
-// static_assert(l_t::PointerPos(0) == LabelFieldBytePos{LabelFieldLocation::Inline, 4UL});
-// static_assert(l_t::PointerPos(1) == LabelFieldBytePos{LabelFieldLocation::Inline, 8UL});
-
 template <bool Enabled>
 struct ConditionalIndex {
 private:
@@ -2099,11 +2110,11 @@ public:
     uint32_t separately_stored_index() const { return -1; }
 };
 
-template <concepts::is_ast TAst, bool TStoresTag, size_t NPtrs, size_t NStrings, size_t NDoubles,
-          size_t NInts, size_t NChars, size_t NBools>
+template <bool TStoresTag, size_t NPtrs, size_t NStrings, size_t NDoubles, size_t NInts,
+          size_t NChars, size_t NBools>
 class Label {
 public:
-    TAst& ast;
+    detail::ASTCore* ast;
 
     using layout_t = LabelLayout<TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>;
 
@@ -2123,7 +2134,7 @@ private:
     char* extras() const
         requires(layout_t::ExtraSpaceInts > 0)
     {
-        return reinterpret_cast<char*>(&AST_privates::extra(ast)[extras_offset()]);
+        return reinterpret_cast<char*>(&ast->extra[extras_offset()]);
     }
 
     uint32_t strings_offset() const {
@@ -2148,7 +2159,7 @@ private:
     }
 
 public:
-    Label(TAst& ast, const decltype(inline_data)& data, decltype(cond_index) cond_index)
+    Label(ASTCore* ast, const decltype(inline_data)& data, decltype(cond_index) cond_index)
         : ast{ast}, inline_data{data}, cond_index{cond_index} {}
 
     uint32_t index() const {
@@ -2163,8 +2174,7 @@ private:
     void set_inline_scalar(TScalar value) {
         *reinterpret_cast<TScalar*>(inline_data.data() + Pos) = value;
         if constexpr (Commit)
-            *reinterpret_cast<TScalar*>(reinterpret_cast<char*>(&AST_privates::tree(ast)[index()]) +
-                                        Pos) = value;
+            *reinterpret_cast<TScalar*>(reinterpret_cast<char*>(&ast->tree[index()]) + Pos) = value;
     }
 
     template <class TScalar, LabelFieldBytePos Pos, bool Commit = true>
@@ -2189,7 +2199,7 @@ public:
     std::string& string() const
         requires(NStrings > 0)
     {
-        return AST_privates::string_tokens(ast)[strings_offset() + Index];
+        return ast->string_tokens[strings_offset() + Index];
     }
 
     template <size_t Index>
@@ -2209,42 +2219,29 @@ public:
         set_scalar<TScalar, layout_t::template ScalarPos<TScalar>(Index), Commit>(value);
     }
 
-    Label(const Label&) = default;
-    Label(Label&&) = default;
-    Label& operator=(const Label&) = delete;
-    Label& operator=(Label&&) = delete;
-    Label(TAst& ast, uint32_t index)
-        : ast{ast},
-          inline_data{
-              reinterpret_cast<const decltype(inline_data)&>(AST_privates::tree(ast)[index])} {
+    Label(ASTCore* ast, uint32_t index)
+        : ast{ast}, inline_data{reinterpret_cast<const decltype(inline_data)&>(ast->tree[index])} {
         mut_index() = index;
     }
-    static ASTNewNodeInfo reserve_space(TAst& ast) {
+    static ASTNewNodeInfo reserve_space(concepts::is_ast auto& ast) {
         return AST_privates::emplace_back(ast, layout_t::ExtraSpaceInts, NStrings,
                                           layout_t::Needs8ByteAlignment);
     }
-    Label(TAst& ast, uint32_t tag_if_needed, creation_params_t&& vals) : ast{ast} {
+    Label(concepts::is_ast_primary auto& ast, uint32_t tag_if_needed, creation_params_t&& vals)
+        : ast{AST_privates::core(ast)} {
         initialize(reserve_space(ast), tag_if_needed, std::move(vals));
     }
-    Label(TAst& ast, ASTNewNodeInfo reserved_space, uint32_t tag_if_needed,
+    Label(ASTCore* ast, ASTNewNodeInfo reserved_space, uint32_t tag_if_needed,
           creation_params_t&& vals)
         : ast{ast} {
         initialize(reserved_space, tag_if_needed, std::move(vals));
     }
-
-    template <concepts::is_ast TNewAst>
-    Label<TNewAst, TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools> update_annotations(
-        TNewAst& new_ast) const {
-        return Label<TNewAst, TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>(
-            new_ast, inline_data, cond_index);
-    }
-
-    ~Label() = default;
 };
 
-template <concepts::is_ast TAst, bool TStoresTag, size_t NPtrs, size_t NStrings, size_t NDoubles,
-          size_t NInts, size_t NChars, size_t NBools>
-void Label<TAst, TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>::initialize(
+// to instantiate in ast.cpp
+template <bool TStoresTag, size_t NPtrs, size_t NStrings, size_t NDoubles, size_t NInts,
+          size_t NChars, size_t NBools>
+void Label<TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>::initialize(
     ASTNewNodeInfo new_node_info, uint32_t tag_if_needed, creation_params_t&& vals) {
     if constexpr (TStoresTag)
         set_inline_scalar<uint32_t, layout_t::TagOffset(), false>(tag_if_needed);
@@ -2260,8 +2257,7 @@ void Label<TAst, TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>::
     }
     static constexpr size_t StringsStart = NPtrs;
     {
-        std::string* mystrings =
-            AST_privates::string_tokens(ast).data() + new_node_info.strings_index;
+        std::string* mystrings = ast->string_tokens.data() + new_node_info.strings_index;
         [&]<size_t... Indices>(std::index_sequence<Indices...>) {
             ((mystrings[Indices] = std::move(std::get<StringsStart + Indices>(vals))), ...);
         }(std::make_index_sequence<NStrings>());
@@ -2288,7 +2284,7 @@ void Label<TAst, TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>::
             }(),
             ...);
     }(std::make_index_sequence<NDoubles + NInts + NChars + NBools>());
-    AST_privates::tree(ast)[new_node_info.node_index] = reinterpret_cast<ASTNodeItem&>(inline_data);
+    ast->tree[new_node_info.node_index] = reinterpret_cast<ASTNodeItem&>(inline_data);
     mut_index() = new_node_info.node_index;
 }
 
@@ -2309,7 +2305,7 @@ struct label_tuple_size;
 
 namespace detail {
 namespace {
-template <concepts::is_node_ptr TPtr>
+template <bool TMove, concepts::is_node_ptr TPtr>
 [[maybe_unused]] inline void copy_annots_for_node(concepts::is_ast auto& source_ast,
                                                   concepts::is_ast auto& dest_ast, TPtr source_ptr,
                                                   TPtr dest_ptr) {
@@ -2319,7 +2315,8 @@ template <concepts::is_node_ptr TPtr>
             [&] {
                 if constexpr (pack_find_v<DestTypes, SourceTypes...> != -1) {
                     dest_ast.template annotation<DestTypes>(dest_ptr) =
-                        source_ast.template annotation<DestTypes>(source_ptr);
+                        static_cast<std::conditional_t<TMove, DestTypes&&, DestTypes&>>(
+                            source_ast.template annotation<DestTypes>(source_ptr));
                 }
             }(),
             ...);
@@ -2330,12 +2327,13 @@ template <concepts::is_node_ptr TPtr>
 
 enum class DFSOrder { PreOrder, PostOrder };
 
-template <DFSOrder TOrder = DFSOrder::PreOrder, bool TMoveStrings = false,
-          concepts::is_ast TSourceAst, concepts::is_ast TDestAst, concepts::is_node_ptr TPtr>
+// to instantiate in ast.cpp
+template <DFSOrder TOrder = DFSOrder::PreOrder, bool TMove = false, concepts::is_ast TSourceAst,
+          concepts::is_ast_primary TDestAst, concepts::is_node_ptr TPtr>
 TPtr deep_copy(TSourceAst& source_ast, TDestAst& dest_ast, TPtr ptr) {
     auto rec_copy = [&](auto&& obj) -> auto {  // return by value
         if constexpr (concepts::is_node_ptr<std::remove_cvref_t<decltype(obj)>>)
-            return deep_copy<TOrder, TMoveStrings>(source_ast, dest_ast, obj);
+            return deep_copy<TOrder, TMove>(source_ast, dest_ast, obj);
         else
             return std::forward<decltype(obj)>(obj);
     };
@@ -2350,10 +2348,9 @@ TPtr deep_copy(TSourceAst& source_ast, TDestAst& dest_ast, TPtr ptr) {
                         reserved_space =
                             detail::AnyAstNode_privates::reserve_space<obj_t>(dest_ast);
                     // copies_or_refs is evaluated in the correct order
-                    // Makes copies of strings if TMoveStrings = false and moves them otherwise.
+                    // Makes copies of strings if TMove = false and moves them otherwise.
                     std::tuple<std::remove_cvref_t<std::tuple_element_t<Indices, obj_t>>...>
-                        copies_or_refs{
-                            rec_copy(std::move(obj.template get<Indices, TMoveStrings>()))...};
+                        copies_or_refs{rec_copy(std::move(obj.template get<Indices, TMove>()))...};
                     if constexpr (TOrder == DFSOrder::PreOrder)
                         return detail::AnyAstNode_privates::create_label<obj_t>(
                                    dest_ast, reserved_space,
@@ -2368,7 +2365,7 @@ TPtr deep_copy(TSourceAst& source_ast, TDestAst& dest_ast, TPtr ptr) {
             auto arr = source_ast.get(ptr);
             using array_t = decltype(arr);
             auto&& optionally_movable_arr = [](auto& obj) -> decltype(auto) {
-                if constexpr (TMoveStrings &&
+                if constexpr (TMove &&
                               std::is_same_v<traits::ast_array_value_t<array_t>, std::string>)
                     return std::ranges::subrange(std::make_move_iterator(obj.begin()),
                                                  std::make_move_iterator(obj.end()));
@@ -2392,11 +2389,12 @@ TPtr deep_copy(TSourceAst& source_ast, TDestAst& dest_ast, TPtr ptr) {
                     .pointer();
         }
     }();
-    detail::copy_annots_for_node(source_ast, dest_ast, ptr, res);
+    detail::copy_annots_for_node<TMove>(source_ast, dest_ast, ptr, res);
     return res;
 }
 
-template <bool TMoveStrings = false, concepts::is_ast TAst, concepts::is_node_ptr TPtr>
+// to instantiate in ast.cpp
+template <bool TMove = false, concepts::is_ast TAst, concepts::is_node_ptr TPtr>
 TPtr shallow_copy(TAst& ast, TPtr ptr) {
     TPtr res = [&] {
         if constexpr (concepts::is_variant_ptr<TPtr>) {
@@ -2404,15 +2402,14 @@ TPtr shallow_copy(TAst& ast, TPtr ptr) {
                 using obj_t = decltype(obj);
                 static constexpr size_t argcount = std::tuple_size_v<obj_t>;
                 [&]<size_t... Indices>(std::index_sequence<Indices...>) {
-                    return obj_t(ast, std::move(obj.template get<Indices, TMoveStrings>())...)
-                        .pointer();
+                    return obj_t(ast, std::move(obj.template get<Indices, TMove>())...).pointer();
                 }(std::make_index_sequence<argcount>());
             });
         } else {  // array
             auto arr = ast.get(ptr);
             using array_t = decltype(arr);
             auto make_optionally_movable = [](auto& obj) -> decltype(auto) {
-                if constexpr (TMoveStrings &&
+                if constexpr (TMove &&
                               std::is_same_v<traits::ast_array_value_t<array_t>, std::string>)
                     return std::ranges::subrange(std::make_move_iterator(obj.begin()),
                                                  std::make_move_iterator(obj.end()));
@@ -2422,7 +2419,7 @@ TPtr shallow_copy(TAst& ast, TPtr ptr) {
             return array_t(ast, make_optionally_movable(arr)).pointer();
         }
     }();
-    detail::copy_annots_for_node(ast, ast, ptr, res);
+    detail::copy_annots_for_node<TMove>(ast, ast, ptr, res);
     return res;
 }
 
@@ -2562,10 +2559,10 @@ inline TArray ASTRef<TAnnotations...>::get(NodePtr<TArray> ptr) const {
 }
 
 template <class... TAnnotations>
-template <bool MoveStrings, concepts::is_node_ptr TPtr>
+template <bool Move, concepts::is_node_ptr TPtr>
 inline std::pair<AST<TAnnotations...>, TPtr> ASTRef<TAnnotations...>::preorder(TPtr root) const {
     AST res_ast;
-    auto res_ptr = deep_copy<DFSOrder::PreOrder, false>(*this, res_ast, root);
+    auto res_ptr = deep_copy<DFSOrder::PreOrder, Move>(*this, res_ast, root);
     return {std::move(res_ast), res_ptr};
 }
 
