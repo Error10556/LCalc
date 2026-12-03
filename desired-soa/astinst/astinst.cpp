@@ -34,4 +34,11 @@ template lib::NodePtr<LC::ListExpr> lib::deep_copy<lib::DFSOrder::PostOrder, tru
 
 template class lib::ASTRef<>;
 
+namespace lib {
+
+extern template class Visit<LC::Program>;
+extern template class Visit<LC::Expr>;
+
+}
+
 }

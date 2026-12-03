@@ -943,7 +943,7 @@ struct AST_privates {
 
 }  // namespace detail
 
-template <concepts::is_ast TAst, concepts::is_variant_ptr... TNodePtr>
+template <concepts::is_variant_ptr... TNodePtr>
     requires(sizeof...(TNodePtr) > 0)
 class Visit;
 template <class...>
@@ -1263,15 +1263,20 @@ public:
 template <class... Funcs>
 Cases(Funcs&&...) -> Cases<Funcs...>;
 
-template <concepts::is_ast TAst, concepts::is_variant_ptr... TNodePtr>
+template <concepts::is_variant_ptr... TNodePtr>
     requires(sizeof...(TNodePtr) > 0)
 class Visit {
-    TAst& ast;
+    detail::ASTCore* ast;
     std::array<uint32_t, sizeof...(TNodePtr)> indices;
 
+    Visit(detail::ASTCore& ast, TNodePtr... ptrs)
+        : ast{&ast},
+          indices{detail::NodePtr_privates::Index(ptrs)...} {}
+
 public:
+    template <concepts::is_ast TAst>
     Visit(TAst& ast, TNodePtr... ptrs)
-        : ast{ast}, indices{detail::NodePtr_privates::Index(ptrs)...} {}
+        : Visit(detail::AST_privates::core(ast), ptrs...) {}
     template <class Visitor>
     auto operator()(Visitor&&)
         -> std::invoke_result_t<Visitor&&, detail::pack_of_types_index_t<0ULL, TNodePtr>...>;
@@ -1281,8 +1286,8 @@ public:
     }
 };
 
-template <class TAst, class... TNodePtr, class Visitor>
-inline decltype(auto) operator|(Visit<TAst, TNodePtr...>&& visited, Visitor&& f) {
+template <class... TNodePtr, class Visitor>
+inline decltype(auto) operator|(Visit<TNodePtr...>&& visited, Visitor&& f) {
     return std::move(visited)(std::forward<Visitor>(f));
 }
 
@@ -1311,19 +1316,19 @@ struct AnyAstNode_privates {
 
 }  // namespace detail
 
-template <concepts::is_ast TAst, concepts::is_variant_ptr... TNodePtr>
+template < concepts::is_variant_ptr... TNodePtr>
     requires(sizeof...(TNodePtr) > 0)
 template <class Visitor>
-auto Visit<TAst, TNodePtr...>::operator()(Visitor&& visitor)
+auto Visit<TNodePtr...>::operator()(Visitor&& visitor)
     -> std::invoke_result_t<Visitor&&, detail::pack_of_types_index_t<0ULL, TNodePtr>...> {
     using namespace detail;
     constexpr size_t npacks = sizeof...(TNodePtr);
     using proxy_t = std::invoke_result_t<Visitor&&, pack_of_types_index_t<0ULL, TNodePtr>...> (*)(
-        Visitor&&, TAst&, const std::array<uint32_t, npacks>&);
+        Visitor&&, ASTCore&, const std::array<uint32_t, npacks>&);
     static constexpr std::array vtable = []<size_t... TIndices>(
                                              std::integer_sequence<size_t, TIndices...>) {
         return std::array<proxy_t, sizeof...(TIndices)>{
-            [](Visitor&& vis, TAst& ast,
+            [](Visitor&& vis, ASTCore& ast,
                const std::array<uint32_t, npacks>& indices) -> decltype(auto) {
                 using MyTypesPack = packs_mdindex_t<TIndices, TNodePtr...>;
                 return [&]<class... MyTypes, size_t... MyTypeIndices>(
@@ -1336,12 +1341,12 @@ auto Visit<TAst, TNodePtr...>::operator()(Visitor&& visitor)
     }(std::make_index_sequence<(pack_of_types_size_v<TNodePtr> * ...)>());
     static constexpr std::array<size_t, npacks> coefs{pack_of_types_size_v<TNodePtr>...};
     size_t totalindex = 0;
-    const auto& treenodes = detail::AST_privates::tree(ast);
+    const auto& treenodes = ast->tree;
     for (size_t i = 0; i < std::size(indices); i++) {
         if (coefs[i] == 1) continue;  // Must not access treenodes[i].info of a singleton variant
         totalindex = totalindex * coefs[i] + treenodes[indices[i]].info;
     }
-    return vtable[totalindex](std::forward<Visitor>(visitor), ast, indices);
+    return vtable[totalindex](std::forward<Visitor>(visitor), *ast, indices);
 }
 
 /**********************/
@@ -1655,8 +1660,7 @@ public:
 
     template <std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T>)
-    ArrayOfScalars(ASTCore& ast, ASTNewNodeInfo reserved_space, Range&& range)
-        : ast{&ast} {
+    ArrayOfScalars(ASTCore& ast, ASTNewNodeInfo reserved_space, Range&& range) : ast{&ast} {
         const uint32_t n = fields.info = std::size(range);
         if (!is_short_list(n)) extras_index() = reserved_space.extras_index;
         myindex = reserved_space.node_index;
@@ -1671,7 +1675,7 @@ public:
     template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T>)
     ArrayOfScalars(TAst& ast, Range&& range)
-        : ArrayOfScalars(ast, reserve_space(ast, std::ranges::size(range)),
+        : ArrayOfScalars(AST_privates::core(ast), reserve_space(ast, std::ranges::size(range)),
                          std::forward<Range>(range)) {}
     template <concepts::is_ast_primary TAst, std::same_as<T>... Items>
     ArrayOfScalars(TAst& ast, Items... items) : ast{&AST_privates::core(ast)} {
@@ -2452,7 +2456,7 @@ template <concepts::detail::default_constructible... TAnnotations>
 template <concepts::is_label TLabel, concepts::is_label... TLs>
     requires(concepts::detail::same_as_any_of<TLabel, TLs...> && sizeof...(TLs) > 1)
 inline TLabel AST<TAnnotations...>::unchecked_get(NodePtr<TLs...> ptr) {
-    return detail::AnyAstNode_privates::create_label<TLabel>(*this,
+    return detail::AnyAstNode_privates::create_label<TLabel>(core,
                                                              detail::NodePtr_privates::Index(ptr));
 }
 
@@ -2467,7 +2471,7 @@ inline std::optional<TLabel> AST<TAnnotations...>::checked_get(NodePtr<TLs...> p
         uint32_t index = detail::NodePtr_privates::Index(ptr);
         static constexpr int NeedTag = detail::pack_find_v<TLabel, TLs...>;
         if (NeedTag != -1 && (int)core.tree[index].info == NeedTag)
-            return {detail::AnyAstNode_privates::create_label<TLabel>(*this, index)};
+            return {detail::AnyAstNode_privates::create_label<TLabel>(core, index)};
         else
             return {};
     }
@@ -2477,7 +2481,7 @@ template <concepts::detail::default_constructible... TAnnotations>
     requires(detail::pairwise_different_v<TAnnotations...>)
 template <concepts::is_label TLabel>
 inline TLabel AST<TAnnotations...>::get(NodePtr<TLabel> ptr) {
-    return detail::AnyAstNode_privates::create_label<TLabel>(*this,
+    return detail::AnyAstNode_privates::create_label<TLabel>(core,
                                                              detail::NodePtr_privates::Index(ptr));
 }
 
@@ -2485,7 +2489,7 @@ template <concepts::detail::default_constructible... TAnnotations>
     requires(detail::pairwise_different_v<TAnnotations...>)
 template <concepts::is_array TArray>
 inline TArray AST<TAnnotations...>::get(NodePtr<TArray> ptr) {
-    return detail::AnyAstNode_privates::create_array<TArray>(*this,
+    return detail::AnyAstNode_privates::create_array<TArray>(core,
                                                              detail::NodePtr_privates::Index(ptr));
 }
 
