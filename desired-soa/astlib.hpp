@@ -2528,7 +2528,7 @@ template <class... TAnnotations>
 template <concepts::is_label TLabel, concepts::is_label... TLs>
     requires(concepts::detail::same_as_any_of<TLabel, TLs...> && sizeof...(TLs) > 1)
 inline TLabel ASTRef<TAnnotations...>::unchecked_get(NodePtr<TLs...> ptr) const {
-    return detail::AnyAstNode_privates::create_label<TLabel>(const_cast<ASTRef&>(*this),
+    return detail::AnyAstNode_privates::create_label<TLabel>(*core,
                                                              detail::NodePtr_privates::Index(ptr));
 }
 
@@ -2542,7 +2542,7 @@ inline std::optional<TLabel> ASTRef<TAnnotations...>::checked_get(NodePtr<TLs...
         uint32_t index = detail::NodePtr_privates::Index(ptr);
         static constexpr int NeedTag = detail::pack_find_v<TLabel, TLs...>;
         if (NeedTag != -1 && (int)(core->tree)[index].info == NeedTag)
-            return {detail::AnyAstNode_privates::create_label<TLabel>(*this, index)};
+            return {detail::AnyAstNode_privates::create_label<TLabel>(*core, index)};
         else
             return {};
     }
@@ -2551,14 +2551,14 @@ inline std::optional<TLabel> ASTRef<TAnnotations...>::checked_get(NodePtr<TLs...
 template <class... TAnnotations>
 template <concepts::is_label TLabel>
 inline TLabel ASTRef<TAnnotations...>::get(NodePtr<TLabel> ptr) const {
-    return detail::AnyAstNode_privates::create_label<TLabel>(const_cast<ASTRef&>(*this),
+    return detail::AnyAstNode_privates::create_label<TLabel>(*core,
                                                              detail::NodePtr_privates::Index(ptr));
 }
 
 template <class... TAnnotations>
 template <concepts::is_array TArray>
 inline TArray ASTRef<TAnnotations...>::get(NodePtr<TArray> ptr) const {
-    return detail::AnyAstNode_privates::create_array<TArray>(const_cast<ASTRef&>(*this),
+    return detail::AnyAstNode_privates::create_array<TArray>(*core,
                                                              detail::NodePtr_privates::Index(ptr));
 }
 
