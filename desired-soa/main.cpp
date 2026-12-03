@@ -21,22 +21,20 @@ FILE:
 
 */
 
-std::pair<AST<>, Program<>> pseudo_parse() {
+std::pair<AST<>, Program> pseudo_parse() {
     using std::literals::operator""s;
     AST<> ast;
     // l a. l b. l s. l z. a b s z
     auto ppower = [&ast] {
-        auto inner_app =
-            Application(
-                ast,
-                Application(ast,
-                                 Application(ast, Variable(ast, "a").pointer(),
-                                                  Variable(ast, "b").pointer())
-                                     .pointer(),
-                                 Variable(ast, "s").pointer())
-                    .pointer(),
-                Variable(ast, "z").pointer())
-                .pointer();
+        auto inner_app = Application(ast,
+                                     Application(ast,
+                                                 Application(ast, Variable(ast, "a").pointer(),
+                                                             Variable(ast, "b").pointer())
+                                                     .pointer(),
+                                                 Variable(ast, "s").pointer())
+                                         .pointer(),
+                                     Variable(ast, "z").pointer())
+                             .pointer();
         auto lz = Abstraction(ast, "z", inner_app).pointer();
         auto ls = Abstraction(ast, "s", lz).pointer();
         auto lb = Abstraction(ast, "b", ls).pointer();
@@ -46,11 +44,10 @@ std::pair<AST<>, Program<>> pseudo_parse() {
 
     // l s. l z. s (s (s z))
     auto p3 = [&ast] {
-        auto z = Variable<>(ast, "z").pointer();
+        auto z = Variable(ast, "z").pointer();
         auto inner_app = z;
         for (int i = 0; i < 3; i++)
-            inner_app =
-                Application(ast, Variable(ast, "s").pointer(), inner_app).pointer();
+            inner_app = Application(ast, Variable(ast, "s").pointer(), inner_app).pointer();
         auto lz = Abstraction(ast, "z", inner_app).pointer();
         auto ls = Abstraction(ast, "s", lz).pointer();
         return ls;
@@ -63,10 +60,9 @@ std::pair<AST<>, Program<>> pseudo_parse() {
         auto f = Variable(ast, "f").pointer();
         auto id = Abstraction(ast, "a", Variable(ast, "a").pointer()).pointer();
         auto b = Variable(ast, "b").pointer();
-        auto lf = Abstraction(
-                      ast, "f",
-                      Application(ast, Application(ast, f, id).pointer(), b).pointer())
-                      .pointer();
+        auto lf =
+            Abstraction(ast, "f", Application(ast, Application(ast, f, id).pointer(), b).pointer())
+                .pointer();
         auto lb = Abstraction(ast, "b", lf).pointer();
         return lb;
     }();
@@ -78,19 +74,15 @@ std::pair<AST<>, Program<>> pseudo_parse() {
         Application(
             ast,
             Application(
-                ast,
-                Application(ast, Application(ast, ppower, p3).pointer(), p3_right)
-                    .pointer(),
+                ast, Application(ast, Application(ast, ppower, p3).pointer(), p3_right).pointer(),
                 prepender)
                 .pointer(),
             nul)
             .pointer();
     auto powerexpr2 = ast::lib::deep_copy(ast, ast, powerexpr);
-    auto prog = AProgram(ast, ListExpr<>(ast, powerexpr, powerexpr2).pointer()).pointer();
+    auto prog = AProgram(ast, ListExpr(ast, powerexpr, powerexpr2).pointer()).pointer();
     return {std::move(ast), prog};
 }
-
-static_assert(std::is_same_v<ast::lib::detail::astptr_with_updated_annotations_t<ast::lib::NodePtr<ListExpr<>>, AST<TravTime>>, ast::lib::NodePtr<ListExpr<AST<TravTime>>>>);
 
 int traverse(ast::lib::concepts::ast_annotated_by<TravTime> auto& ast,
              ast::lib::concepts::is_node_ptr auto root, int nx_time) {
@@ -119,27 +111,25 @@ int traverse(ast::lib::concepts::ast_annotated_by<TravTime> auto& ast,
 
 int main() {
     auto [ast, prog] = pseudo_parse();
-    auto var = prog.get(ast)
-                   .ListExpr_()
-                   .get(ast)[0]
-                   .read()
-                   .unchecked_get<Application<>>(ast)
-                   .Expr_2()
-                   .unchecked_get<Abstraction<>>(ast)
-                   .Expr_()
-                   .unchecked_get<Variable<>>(ast);
+    auto var [[maybe_unused]] = prog.get(ast)
+                                    .ListExpr_()
+                                    .get(ast)[0]
+                                    .read()
+                                    .unchecked_get<Application>(ast)
+                                    .Expr_2()
+                                    .unchecked_get<Abstraction>(ast)
+                                    .Expr_()
+                                    .unchecked_get<Variable>(ast);
     {
         auto printer = ast::printing::LC::ClassicPrettyPrinter(std::cout);
         auto astref = ast::lib::ASTRef<>(ast);
-        astref.visit(prog.update_annotations(astref)) | printer;
+        astref.visit(prog) | printer;
         printer.OnNewLine().FlushWhitespace();
     }
     auto aast = std::move(ast).annotate<TravTime>();
-    auto aprog = prog.update_annotations(aast);
-    [[maybe_unused]] auto avar = var.update_annotations(aast);
-    traverse(aast, aprog, 0);
+    traverse(aast, prog, 0);
     auto dump = ast::lib::debug::ASTDump(aast);
     // CHANGE 5
-    dump.generate_labels(aast, aprog);
+    dump.generate_labels(aast, prog);
     dump.interact(std::cin, std::cout);
 }
