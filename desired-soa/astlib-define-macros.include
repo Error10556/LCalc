@@ -1,76 +1,68 @@
-#define BNFC_ASTLIB_PREDEF_LABEL(name)                 \
-    template <lib::concepts::is_ast TAst = lib::AST<>> \
-    class name
-#define BNFC_ASTLIB_DEFINE_CAT(ns, endns, nsprefix,    \
-                               name, ...)              \
-    ns                                                 \
-    template <lib::concepts::is_ast TAst = lib::AST<>> \
+#define BNFC_ASTLIB_PREDEF_LABEL(name)                             \
+    BNFC_ASTLIB_USER_NSENTER class name; BNFC_ASTLIB_USER_NSEXIT   \
+    namespace lib::traits {                                        \
+    template <>                                                    \
+    struct ast_class_type<BNFC_ASTLIB_USER_NSPREFIX name> {        \
+        static constexpr ASTClassType value = ASTClassType::Label; \
+    };                                                             \
+    }
+#define BNFC_ASTLIB_DEFINE_CAT(name, ...)              \
+    BNFC_ASTLIB_USER_NSENTER                           \
     using name = lib::NodePtr<__VA_ARGS__>;            \
-    endns                                              \
+    BNFC_ASTLIB_USER_NSEXIT                            \
     namespace lib::traits {                            \
-    template <class TAst>                              \
-    struct lbnf_name<nsprefix name<TAst>> {            \
+    template <>                                        \
+    struct lbnf_name<BNFC_ASTLIB_USER_NSPREFIX name> { \
         static constexpr std::string get_name() {      \
             return #name;                              \
         }                                              \
     };                                                 \
     }
 
-#define BNFC_ASTLIB_DEFINE_LABEL_TRAITS(nsprefix, name, cat,       \
-                                        coercion_level, tuplesize) \
+#define BNFC_ASTLIB_DEFINE_LABEL_TRAITS(name, cat, coercion_level, \
+                                        tuplesize)                 \
     namespace lib {                                                \
     namespace traits {                                             \
-    template <class TAst>                                          \
-    struct lbnf_category_of<nsprefix name<TAst>> {                 \
-        using value_t = nsprefix cat<TAst>;                        \
+    template <>                                                    \
+    struct lbnf_category_of<BNFC_ASTLIB_USER_NSPREFIX name> {      \
+        using value_t = BNFC_ASTLIB_USER_NSPREFIX cat;             \
     };                                                             \
-    template <class TAst>                                          \
-    struct ast_class_type<nsprefix name<TAst>> {                   \
-        static constexpr ASTClassType value = ASTClassType::Label; \
-    };                                                             \
-    template <class TAst>                                          \
-    struct lbnf_name<nsprefix name<TAst>> {                        \
+    template <>                                                    \
+    struct lbnf_name<BNFC_ASTLIB_USER_NSPREFIX name> {             \
         static constexpr std::string get_name() { return #name; }  \
     };                                                             \
-    template <class TAst>                                          \
-    struct lbnf_coercion_level<nsprefix name<TAst>> {              \
+    template <>                                                    \
+    struct lbnf_coercion_level<BNFC_ASTLIB_USER_NSPREFIX name> {   \
         static constexpr int value = coercion_level;               \
     };                                                             \
     }                                                              \
     namespace detail {                                             \
-    template <class TAst>                                          \
-    struct label_tuple_size<nsprefix name<TAst>> {                 \
+    template <>                                                    \
+    struct label_tuple_size<BNFC_ASTLIB_USER_NSPREFIX name> {      \
         static constexpr size_t value = tuplesize;                 \
     };                                                             \
     }                                                              \
     }
 
-#define BNFC_ASTLIB_IMPLEMENT_LABEL(name, cat, contains_tag, nptrs, nstrings, ndoubles, nints,    \
-                                    nchars, nbools)                                               \
-    friend lib::detail::AnyAstNode_privates;                                                      \
-    using base_t =                                                                                \
-        lib::detail::Label<TAst, contains_tag, nptrs, nstrings, ndoubles, nints, nchars, nbools>; \
-    base_t base;                                                                                  \
-    name(TAst& ast, uint32_t index) : base{ast, index} {}                                         \
-    name(base_t base) : base{base} {}                                                             \
-                                                                                                  \
-public:                                                                                           \
-    TAst& ast() const { return base.ast; }                                                        \
-    cat<TAst> pointer() const {                                                                   \
-        return lib::detail::NodePtr_privates::Create<cat<TAst>>(base.index());                    \
-    }                                                                                             \
-    template <class T>                                                                            \
-    T& annotation() {                                                                             \
-        return base.ast.template annotation<T>(pointer());                                        \
-    }                                                                                             \
-    template <class T>                                                                            \
-    const T& annotation() const {                                                                 \
-        return base.ast.template annotation<T>(pointer());                                        \
-    }                                                                                             \
-    template <lib::concepts::is_ast NewAst>                                                       \
-    name<NewAst> update_annotations(NewAst& new_ast) const {                                      \
-        return lib::detail::AnyAstNode_privates::create_label<name<NewAst>>(                      \
-            base.update_annotations(new_ast));                                                    \
-    }                                                                                             \
-                                                                                                  \
-private:
+#define BNFC_ASTLIB_DEFINE_LABEL(name, cat, contains_tag, nptrs, nstrings, ndoubles, nints, \
+                                 nchars, nbools, ...)                                       \
+    friend lib::detail::AnyAstNode_privates;                                                \
+    using base_t =                                                                          \
+        lib::detail::Label<contains_tag, nptrs, nstrings, ndoubles, nints, nchars, nbools>; \
+    base_t base;                                                                            \
+    name(lib::detail::ASTCore& ast, uint32_t index) : base{ast, index} {}                   \
+                                                                                            \
+public:                                                                                     \
+    lib::ASTRef<> ast() const { return base.ast(); }                                        \
+    cat pointer() const {                                                                   \
+        return lib::detail::NodePtr_privates::Create<cat>(base.index());                    \
+    }                                                                                       \
+                                                                                            \
+private:                                                                                    \
+    name(lib::detail::ASTCore&, lib::detail::ASTNewNodeInfo, __VA_ARGS__);                  \
+                                                                                            \
+public:                                                                                     \
+    name(lib::concepts::is_ast_primary auto& ast, __VA_ARGS__)
+
+#define BNFC_ASTLIB_CONSTRUCTOR(name, ...) \
+    name(lib::detail::AST_privates::core(ast), base_t::reserve_space(ast), __VA_ARGS__) {}

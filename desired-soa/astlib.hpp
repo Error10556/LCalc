@@ -1653,10 +1653,10 @@ public:
         return detail::AST_privates::emplace_back(ast, size - LongListInlineTs, 0, Is8ByteAligned);
     }
 
-    template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
+    template <std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T>)
-    ArrayOfScalars(TAst& ast, ASTNewNodeInfo reserved_space, Range&& range)
-        : ast{&detail::AST_privates::core(ast)} {
+    ArrayOfScalars(ASTCore& ast, ASTNewNodeInfo reserved_space, Range&& range)
+        : ast{&ast} {
         const uint32_t n = fields.info = std::size(range);
         if (!is_short_list(n)) extras_index() = reserved_space.extras_index;
         myindex = reserved_space.node_index;
@@ -1665,7 +1665,7 @@ public:
             *my_iter = i;
             ++my_iter;
         }
-        detail::AST_privates::tree(ast)[reserved_space.node_index] = fields;
+        ast.tree[reserved_space.node_index] = fields;
     }
 
     template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
@@ -1674,7 +1674,7 @@ public:
         : ArrayOfScalars(ast, reserve_space(ast, std::ranges::size(range)),
                          std::forward<Range>(range)) {}
     template <concepts::is_ast_primary TAst, std::same_as<T>... Items>
-    ArrayOfScalars(TAst& ast, Items... items) : ast{ast} {
+    ArrayOfScalars(TAst& ast, Items... items) : ast{&AST_privates::core(ast)} {
         auto [fields, mempos] = detail::emplace_scalar_array(ast, items...);
         this->fields = fields;
         this->myindex = mempos.node_index;
@@ -1685,10 +1685,10 @@ public:
     ArrayOfScalars(TAst& ast, Range&& range)
         : ArrayOfScalars(ast, std::vector(std::forward<Range>(range).begin(),
                                           std::forward<Range>(range).end())) {}
-    template <concepts::is_ast_primary TAst, std::ranges::range Range>
+    template <std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T> &&
                  !std::ranges::sized_range<Range>)
-    ArrayOfScalars(TAst& ast, ASTNewNodeInfo reserved_space, Range&& range)
+    ArrayOfScalars(ASTCore& ast, ASTNewNodeInfo reserved_space, Range&& range)
         : ArrayOfScalars(
               ast, reserved_space,
               std::vector(std::forward<Range>(range).begin(), std::forward<Range>(range).end())) {}
@@ -1765,9 +1765,9 @@ public:
 private:
     static constexpr auto ExtractIndicesFromPointers =
         std::ranges::views::transform(detail::NodePtr_privates::Index<Item>);
-    template <concepts::is_ast_primary TAst, std::ranges::range Range>
+    template <std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, Item>)
-    Array(TAst& ast, detail::ASTNewNodeInfo reserved_space, Range&& range)
+    Array(detail::ASTCore& ast, detail::ASTNewNodeInfo reserved_space, Range&& range)
         : base_t(ast, reserved_space, std::forward<Range>(range) | ExtractIndicesFromPointers) {}
 
 public:
@@ -1893,22 +1893,22 @@ private:
         return detail::AST_privates::emplace_back(ast, 0, size, false);
     }
 
-    template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
+    template <std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string>)
-    Array(TAst& ast, detail::ASTNewNodeInfo reserved_space, Range&& range)
-        : m_ast{&detail::AST_privates::core(ast)}, m_size{std::ranges::size(range)} {
+    Array(detail::ASTCore& ast, detail::ASTNewNodeInfo reserved_space, Range&& range)
+        : m_ast{&ast}, m_size{std::ranges::size(range)} {
         myindex = reserved_space.node_index;
         strings_ptr = reserved_space.strings_index;
-        std::ranges::copy(
-            std::forward<Range>(range),
-            detail::AST_privates::string_tokens(ast).begin() + reserved_space.strings_index);
-        detail::AST_privates::tree(ast)[myindex] = {size(), {strings_ptr, 0, 0}};
+        std::ranges::copy(std::forward<Range>(range),
+                          ast.string_tokens.begin() + reserved_space.strings_index);
+        ast.tree[myindex] = {size(), {strings_ptr, 0, 0}};
     }
 
     template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string>)
     Array(TAst& ast, Range&& range, private_tag_t)
-        : Array(ast, reserve_space(ast, std::ranges::size(range)), std::forward<Range>(range)) {}
+        : Array(detail::AST_privates::core(ast), reserve_space(ast, std::ranges::size(range)),
+                std::forward<Range>(range)) {}
 
     struct MovableStrings {
         using container_t = std::vector<std::string>;
@@ -2114,7 +2114,7 @@ template <bool TStoresTag, size_t NPtrs, size_t NStrings, size_t NDoubles, size_
           size_t NChars, size_t NBools>
 class Label {
 public:
-    detail::ASTCore* ast;
+    ASTCore* astcore;
 
     using layout_t = LabelLayout<TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>;
 
@@ -2134,7 +2134,7 @@ private:
     char* extras() const
         requires(layout_t::ExtraSpaceInts > 0)
     {
-        return reinterpret_cast<char*>(&ast->extra[extras_offset()]);
+        return reinterpret_cast<char*>(&astcore->extra[extras_offset()]);
     }
 
     uint32_t strings_offset() const {
@@ -2159,8 +2159,8 @@ private:
     }
 
 public:
-    Label(ASTCore* ast, const decltype(inline_data)& data, decltype(cond_index) cond_index)
-        : ast{ast}, inline_data{data}, cond_index{cond_index} {}
+    Label(ASTCore& ast, const decltype(inline_data)& data, decltype(cond_index) cond_index)
+        : astcore{&ast}, inline_data{data}, cond_index{cond_index} {}
 
     uint32_t index() const {
         if constexpr (layout_t::PlaceToStoreNodeIndex == -1)
@@ -2174,7 +2174,8 @@ private:
     void set_inline_scalar(TScalar value) {
         *reinterpret_cast<TScalar*>(inline_data.data() + Pos) = value;
         if constexpr (Commit)
-            *reinterpret_cast<TScalar*>(reinterpret_cast<char*>(&ast->tree[index()]) + Pos) = value;
+            *reinterpret_cast<TScalar*>(reinterpret_cast<char*>(&astcore->tree[index()]) + Pos) =
+                value;
     }
 
     template <class TScalar, LabelFieldBytePos Pos, bool Commit = true>
@@ -2195,11 +2196,13 @@ private:
     void initialize(ASTNewNodeInfo new_node_info, uint32_t tag_if_needed, creation_params_t&& vals);
 
 public:
+    ASTRef<> ast() const { return ASTRef<>(*astcore); }
+
     template <size_t Index>
     std::string& string() const
         requires(NStrings > 0)
     {
-        return ast->string_tokens[strings_offset() + Index];
+        return astcore->string_tokens[strings_offset() + Index];
     }
 
     template <size_t Index>
@@ -2219,8 +2222,9 @@ public:
         set_scalar<TScalar, layout_t::template ScalarPos<TScalar>(Index), Commit>(value);
     }
 
-    Label(ASTCore* ast, uint32_t index)
-        : ast{ast}, inline_data{reinterpret_cast<const decltype(inline_data)&>(ast->tree[index])} {
+    Label(ASTCore& ast, uint32_t index)
+        : astcore{&ast},
+          inline_data{reinterpret_cast<const decltype(inline_data)&>(ast.tree[index])} {
         mut_index() = index;
     }
     static ASTNewNodeInfo reserve_space(concepts::is_ast auto& ast) {
@@ -2228,17 +2232,17 @@ public:
                                           layout_t::Needs8ByteAlignment);
     }
     Label(concepts::is_ast_primary auto& ast, uint32_t tag_if_needed, creation_params_t&& vals)
-        : ast{AST_privates::core(ast)} {
+        : astcore{&AST_privates::core(ast)} {
         initialize(reserve_space(ast), tag_if_needed, std::move(vals));
     }
-    Label(ASTCore* ast, ASTNewNodeInfo reserved_space, uint32_t tag_if_needed,
+    Label(ASTCore& ast, ASTNewNodeInfo reserved_space, uint32_t tag_if_needed,
           creation_params_t&& vals)
-        : ast{ast} {
+        : astcore{&ast} {
         initialize(reserved_space, tag_if_needed, std::move(vals));
     }
 };
 
-// to instantiate in ast.cpp
+// to instantiate elsewhere
 template <bool TStoresTag, size_t NPtrs, size_t NStrings, size_t NDoubles, size_t NInts,
           size_t NChars, size_t NBools>
 void Label<TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>::initialize(
@@ -2257,7 +2261,7 @@ void Label<TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>::initia
     }
     static constexpr size_t StringsStart = NPtrs;
     {
-        std::string* mystrings = ast->string_tokens.data() + new_node_info.strings_index;
+        std::string* mystrings = astcore->string_tokens.data() + new_node_info.strings_index;
         [&]<size_t... Indices>(std::index_sequence<Indices...>) {
             ((mystrings[Indices] = std::move(std::get<StringsStart + Indices>(vals))), ...);
         }(std::make_index_sequence<NStrings>());
@@ -2284,7 +2288,7 @@ void Label<TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>::initia
             }(),
             ...);
     }(std::make_index_sequence<NDoubles + NInts + NChars + NBools>());
-    ast->tree[new_node_info.node_index] = reinterpret_cast<ASTNodeItem&>(inline_data);
+    astcore->tree[new_node_info.node_index] = reinterpret_cast<ASTNodeItem&>(inline_data);
     mut_index() = new_node_info.node_index;
 }
 
@@ -2327,7 +2331,7 @@ template <bool TMove, concepts::is_node_ptr TPtr>
 
 enum class DFSOrder { PreOrder, PostOrder };
 
-// to instantiate in ast.cpp
+// to instantiate elsewhere
 template <DFSOrder TOrder = DFSOrder::PreOrder, bool TMove = false, concepts::is_ast TSourceAst,
           concepts::is_ast_primary TDestAst, concepts::is_node_ptr TPtr>
 TPtr deep_copy(TSourceAst& source_ast, TDestAst& dest_ast, TPtr ptr) {
@@ -2337,6 +2341,7 @@ TPtr deep_copy(TSourceAst& source_ast, TDestAst& dest_ast, TPtr ptr) {
         else
             return std::forward<decltype(obj)>(obj);
     };
+    auto& dest_ast_core = detail::AST_privates::core(dest_ast);
     TPtr res = [&] {
         if constexpr (concepts::is_variant_ptr<TPtr>) {
             return source_ast.visit(ptr)([&](auto obj) {
@@ -2353,7 +2358,7 @@ TPtr deep_copy(TSourceAst& source_ast, TDestAst& dest_ast, TPtr ptr) {
                         copies_or_refs{rec_copy(std::move(obj.template get<Indices, TMove>()))...};
                     if constexpr (TOrder == DFSOrder::PreOrder)
                         return detail::AnyAstNode_privates::create_label<obj_t>(
-                                   dest_ast, reserved_space,
+                                   dest_ast_core, reserved_space,
                                    std::move(std::get<Indices>(copies_or_refs))...)
                             .pointer();
                     else
@@ -2372,16 +2377,11 @@ TPtr deep_copy(TSourceAst& source_ast, TDestAst& dest_ast, TPtr ptr) {
                 else
                     return static_cast<const array_t&>(obj);
             }(arr);
-            static_assert(concepts::is_node_ptr<std::ranges::range_value_t<array_t>>);
-            static_assert(concepts::is_node_ptr<
-                          std::ranges::range_value_t<decltype(optionally_movable_arr)>>);
-            static_assert(concepts::is_node_ptr<std::ranges::range_value_t<
-                              decltype(optionally_movable_arr | std::views::transform(rec_copy))>>);
             if constexpr (TOrder == DFSOrder::PreOrder) {
                 auto reserved_space =
                     detail::AnyAstNode_privates::reserve_space<array_t>(dest_ast, arr.size());
                 return detail::AnyAstNode_privates::create_array<array_t>(
-                           dest_ast, reserved_space,
+                           dest_ast_core, reserved_space,
                            optionally_movable_arr | std::views::transform(rec_copy))
                     .pointer();
             } else
@@ -2393,7 +2393,7 @@ TPtr deep_copy(TSourceAst& source_ast, TDestAst& dest_ast, TPtr ptr) {
     return res;
 }
 
-// to instantiate in ast.cpp
+// to instantiate elsewhere
 template <bool TMove = false, concepts::is_ast TAst, concepts::is_node_ptr TPtr>
 TPtr shallow_copy(TAst& ast, TPtr ptr) {
     TPtr res = [&] {
