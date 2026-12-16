@@ -407,6 +407,7 @@ is_token<T>
 #include <cstdint>
 #include <initializer_list>
 #include <iterator>
+#include <memory_resource>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -837,6 +838,15 @@ struct lbnf_name<Bool> {
 /* Abstract Syntax Tree */
 /************************/
 
+namespace pmr {
+struct CustomMemoryResources {
+    std::pmr::memory_resource* tree_memory{std::pmr::get_default_resource()};
+    std::pmr::memory_resource* string_list_memory{std::pmr::get_default_resource()};
+    std::pmr::memory_resource* extra_memory{std::pmr::get_default_resource()};
+    std::pmr::memory_resource* annotations_memory{std::pmr::get_default_resource()};
+};
+}  // namespace pmr
+
 template <concepts::detail::default_constructible... TAnnotations>
     requires(detail::pairwise_different_v<TAnnotations...>)
 class AST;
@@ -856,10 +866,40 @@ struct ASTNewNodeInfo {
     uint32_t strings_index;
 };
 
+template <class T, class Alloc>
+constexpr inline void reserve_at_least(std::vector<T, Alloc>& vec, size_t cap) {
+    size_t curcap = vec.capacity();
+    if (curcap >= cap) return;
+    if (cap & (static_cast<size_t>(1) << (sizeof(size_t) * 8 - 1)))
+        curcap = vec.max_size();
+    else
+        do {
+            curcap *= 2;
+        } while (curcap < cap);
+    vec.reserve(curcap);
+}
+
 struct ASTCore {
-    std::vector<detail::ASTNodeItem> tree;
-    std::vector<std::string> string_tokens;
-    std::vector<uint32_t> extra;
+    std::pmr::vector<detail::ASTNodeItem> tree;
+    std::pmr::vector<std::string> string_tokens;
+    std::pmr::vector<uint32_t> extra;
+    ASTCore() = default;
+    explicit ASTCore(pmr::CustomMemoryResources mr)
+        : tree(mr.tree_memory),
+          string_tokens(mr.string_list_memory),
+          extra(mr.extra_memory) {}
+    ASTCore(const ASTCore& other, pmr::CustomMemoryResources mr)
+        : tree(other.tree, mr.tree_memory),
+          string_tokens(other.string_tokens, mr.string_list_memory),
+          extra(other.extra, mr.extra_memory) {}
+    ASTCore(std::pmr::vector<detail::ASTNodeItem> tree, std::pmr::vector<std::string> string_tokens,
+            std::pmr::vector<uint32_t> extra)
+        : tree(std::move(tree)), string_tokens(std::move(string_tokens)), extra(std::move(extra)) {}
+    void reserve_at_least(uint32_t count) {
+        detail::reserve_at_least(tree, count);
+        detail::reserve_at_least(string_tokens, count);
+        detail::reserve_at_least(extra, count);
+    }
 };
 
 struct AST_privates {
@@ -955,27 +995,48 @@ template <concepts::detail::default_constructible... TAnnotations>
     requires(detail::pairwise_different_v<TAnnotations...>)
 class AST {
     detail::ASTCore core;
-    std::tuple<std::vector<TAnnotations>...> annots;
+    std::tuple<std::pmr::vector<TAnnotations>...> annots;
 
     template <class... TOtherAnnots>
-    static inline std::tuple<std::vector<TAnnotations>...> transform_annotations(
-        std::tuple<TOtherAnnots...>&& other, uint32_t default_size);
+    static inline std::tuple<std::pmr::vector<TAnnotations>...> transform_annotations(
+        std::tuple<TOtherAnnots...>&& other, uint32_t default_size,
+        std::pmr::memory_resource* default_annotations_memory);
 
     detail::ASTNewNodeInfo emplace_back(uint32_t nextra, uint32_t nstrings, bool needs_8byte_align);
     friend detail::AST_privates;
 
 public:
     AST() = default;
+    explicit AST(pmr::CustomMemoryResources mr)
+        : core(mr), annots([&]<size_t... I>(std::index_sequence<I...>) {
+              using annots_t = decltype(annots);
+              return annots_t{std::tuple_element_t<I, annots_t>({mr.annotations_memory})...};
+          }(std::make_index_sequence<sizeof...(TAnnotations)>())) {}
+    AST(const AST& other, pmr::CustomMemoryResources mr)
+        : core(other.core, mr), annots([&]<size_t... I>(std::index_sequence<I...>) {
+              using annots_t = decltype(annots);
+              return annots_t{std::tuple_element_t<I, annots_t>(std::get<I>(other.annots),
+                                                                {mr.annotations_memory})...};
+          }(std::make_index_sequence<sizeof...(TAnnotations)>())) {}
+    void reserve_at_least(uint32_t count) {
+        core.reserve_at_least(count);
+        [&]<size_t... I>(std::index_sequence<I...>) {
+            (detail::reserve_at_least(std::get<I>(annots), count), ...);
+        }(std::make_index_sequence<sizeof...(TAnnotations)>());
+    }
     template <class... TOtherAnnots>
-    AST(AST<TOtherAnnots...>&& other)
-        : core{std::move(detail::AST_privates::core(other))},
-          annots{transform_annotations(std::move(detail::AST_privates::annots_tuple(other)),
-                                       core.tree.size())} {}
+    AST(AST<TOtherAnnots...>&& other, std::pmr::memory_resource* opt_annotations_memory = nullptr)
+        : core(std::move(detail::AST_privates::core(other))),
+          annots{transform_annotations(
+              std::move(detail::AST_privates::annots_tuple(other)), core.tree.size(),
+              opt_annotations_memory ? opt_annotations_memory : std::pmr::get_default_resource())} {
+    }
     uint32_t size() const { return core.tree.size(); }
     template <concepts::detail::default_constructible... T>
         requires(sizeof...(T) > 0)
-    AST<TAnnotations..., T...> annotate() && {
-        return AST<TAnnotations..., T...>(std::move(*this));
+    AST<TAnnotations..., T...> annotate(
+        std::pmr::memory_resource* opt_annotations_memory = nullptr) && {
+        return AST<TAnnotations..., T...>(std::move(*this), opt_annotations_memory);
     }
 
     template <class TAnnot, concepts::is_node_ptr TPtr>
@@ -1031,9 +1092,10 @@ detail::ASTNewNodeInfo AST<TAnnotations...>::emplace_back(uint32_t nextra, uint3
 template <concepts::detail::default_constructible... TAnnotations>
     requires(detail::pairwise_different_v<TAnnotations...>)
 template <class... TOtherAnnots>
-inline std::tuple<std::vector<TAnnotations>...> AST<TAnnotations...>::transform_annotations(
-    std::tuple<TOtherAnnots...>&& other, uint32_t default_size) {
-    using return_type = std::tuple<std::vector<TAnnotations>...>;
+inline std::tuple<std::pmr::vector<TAnnotations>...> AST<TAnnotations...>::transform_annotations(
+    std::tuple<TOtherAnnots...>&& other, uint32_t default_size,
+    std::pmr::memory_resource* default_annotations_memory) {
+    using return_type = std::tuple<std::pmr::vector<TAnnotations>...>;
     static constexpr auto other_indices =
         std::integer_sequence<int, detail::pack_find_v<TAnnotations, TOtherAnnots...>...>();
     return [&]<int... OtherIndices, size_t... MyIndices>(
@@ -1041,7 +1103,7 @@ inline std::tuple<std::vector<TAnnotations>...> AST<TAnnotations...>::transform_
                std::index_sequence<MyIndices...>) -> return_type {
         return {[&]() -> std::vector<TAnnotations> {
             if constexpr (OtherIndices == -1) {
-                return std::vector<TAnnotations>(default_size);
+                return std::pmr::vector<TAnnotations>(default_size, default_annotations_memory);
             } else {
                 return std::move(std::get<OtherIndices>(other));
             }
@@ -1270,13 +1332,11 @@ class Visit {
     std::array<uint32_t, sizeof...(TNodePtr)> indices;
 
     Visit(detail::ASTCore& ast, TNodePtr... ptrs)
-        : ast{&ast},
-          indices{detail::NodePtr_privates::Index(ptrs)...} {}
+        : ast{&ast}, indices{detail::NodePtr_privates::Index(ptrs)...} {}
 
 public:
     template <concepts::is_ast TAst>
-    Visit(TAst& ast, TNodePtr... ptrs)
-        : Visit(detail::AST_privates::core(ast), ptrs...) {}
+    Visit(TAst& ast, TNodePtr... ptrs) : Visit(detail::AST_privates::core(ast), ptrs...) {}
     template <class Visitor>
     auto operator()(Visitor&&)
         -> std::invoke_result_t<Visitor&&, detail::pack_of_types_index_t<0ULL, TNodePtr>...>;
@@ -1316,7 +1376,7 @@ struct AnyAstNode_privates {
 
 }  // namespace detail
 
-template < concepts::is_variant_ptr... TNodePtr>
+template <concepts::is_variant_ptr... TNodePtr>
     requires(sizeof...(TNodePtr) > 0)
 template <class Visitor>
 auto Visit<TNodePtr...>::operator()(Visitor&& visitor)
@@ -1848,10 +1908,10 @@ class Array<std::string> {
 public:
     ASTRef<> ast() const { return ASTRef<>(*m_ast); }
 
-    using iterator = std::vector<std::string>::iterator;
-    using const_iterator = std::vector<std::string>::const_iterator;
-    using reverse_iterator = std::vector<std::string>::reverse_iterator;
-    using const_reverse_iterator = std::vector<std::string>::const_reverse_iterator;
+    using iterator = std::pmr::vector<std::string>::iterator;
+    using const_iterator = std::pmr::vector<std::string>::const_iterator;
+    using reverse_iterator = std::pmr::vector<std::string>::reverse_iterator;
+    using const_reverse_iterator = std::pmr::vector<std::string>::const_reverse_iterator;
 
     uint32_t size() const { return m_size; }
     bool empty() const { return !m_size; }
