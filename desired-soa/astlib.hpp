@@ -53,21 +53,52 @@ class AST<TAnnotations...>
 │ Token values are not syntax nodes and cannot be annotated.
 │
 ├── AST()
-│     New empty syntax tree.
+├── explicit AST(ast::lib::pmr::CustomMemoryResources mr)
+│     New empty syntax tree. Optionally specify custom memory resources to allocate vectors in.
+│     The default memory resource is std::pmr::get_default_resource(),
+│     which uses ::new and ::delete/::delete[] unless configured otherwise.
+│
+├── AST(const AST&) = default
+│     A copy-constructed AST uses the default memory resource: std::pmr::get_default_resource(),
+│     which uses ::new and ::delete/::delete[] unless configured otherwise.
+│
+├── AST(const AST& other, ast::lib::pmr::CustomMemoryResources mr)
+│     Copies the other AST data structure verbatim,
+│     allocating the copied data in the specified memory resources.
 │
 ├── AST(AST<TOtherAnnots...>&& rvalue_old_tree)
+├── AST(AST<TOtherAnnots...>&& rvalue_old_tree, std::pmr::memory_resource* annotations_memory)
 │     Changes the annotation list: default-constructs new annotations and keeps existing ones.
-│     The argument must be discarded after the call.
+│     The old AST data structure must be discarded after the call.
+│     Preserves custom allocators used in all internal structures
+│     (including vectors of kept annotations),
+│     but uses the specified memory resource for the new ones.
+│     The default is std::pmr::get_default_resource(),
+│     which uses ::new and ::delete/::delete[] unless configured otherwise.
+│
+├── void reserve_at_least(uint32_t count)
+│     Pre-allocates memory for the given number of AST nodes and their annotations.
+│     Note that no space is pre-allocated for stringlike token values and extra data.
+│
+├── void strings_reserve_at_least(uint32_t count)
+│     Pre-allocates memory for the given number of stringlike token values.
+│
+├── void extras_reserve_at_least(uint32_t count)
+│     Pre-allocates the given number of 32-bit words for extra data.
 │
 ├── uint32_t size() const
 │     The number of syntax nodes (list nodes and polymorphic nodes) in the AST.
 │     Token values do not count as nodes.
 │
 ├── AST<TAnnotations..., TMore...> annotate<TMore...>() &&
+├── AST<TAnnotations..., TMore...> annotate<TMore...>(std::pmr::memory_resource* memory) &&
 │     Adds more annotations, returns a new tree with all existing and additional annotations.
 │     Annotation objects are default-constructed for each node. Must be called on an rvalue.
+│     Uses the specified memory resource for the new annotation data.
+│     The default is std::pmr::get_default_resource(),
+│     which uses ::new and ::delete/::delete[] unless configured otherwise.
 │
-├── TAnnot&       annotation<TAnnot>(TPtr node_pointer)
+├──       TAnnot& annotation<TAnnot>(TPtr node_pointer)
 ├── const TAnnot& annotation<TAnnot>(TPtr node_pointer) const
 │     Accesses an annotation object of a syntax node identified by node_pointer.
 │
@@ -302,6 +333,27 @@ class LabelledRuleObject<TAst>
       reference).
 
 }  // namespace ast::lib
+
+== namespace ast::lib::pmr { =======================================================================
+  Memory resources for resource allocation by the AST class.
+
+struct CustomMemoryResources
+│ Allows to specify custom memory to hold the AST tree data.
+│
+├── std::pmr::memory_resource* tree_memory
+│     Used to store the vector of AST nodes.
+│
+├── std::pmr::memory_resource* string_list_memory
+│     Used to store the vector of std::string objects that represent values of stringlike tokens.
+│     Note that the actual string data are not allocated in this memory resource.
+│
+├── std::pmr::memory_resource* extra_memory
+│     Used to store the vector of additional data which did not fit into standard tree nodes.
+│
+└── std::pmr::memory_resource* annotations_memory
+      Used to store vectors of annotation structures.
+
+}  // namespace ast::lib::pmr
 
 == namespace ast::lib::traits { ====================================================================
   Information about AST classes.
@@ -893,11 +945,6 @@ struct ASTCore {
     ASTCore(std::pmr::vector<detail::ASTNodeItem> tree, std::pmr::vector<std::string> string_tokens,
             std::pmr::vector<uint32_t> extra)
         : tree(std::move(tree)), string_tokens(std::move(string_tokens)), extra(std::move(extra)) {}
-    void reserve_at_least(uint32_t count) {
-        detail::reserve_at_least(tree, count);
-        detail::reserve_at_least(string_tokens, count);
-        detail::reserve_at_least(extra, count);
-    }
 };
 
 struct AST_privates {
@@ -1016,12 +1063,6 @@ public:
               return annots_t{std::tuple_element_t<I, annots_t>(std::get<I>(other.annots),
                                                                 {mr.annotations_memory})...};
           }(std::make_index_sequence<sizeof...(TAnnotations)>())) {}
-    void reserve_at_least(uint32_t count) {
-        core.reserve_at_least(count);
-        [&]<size_t... I>(std::index_sequence<I...>) {
-            (detail::reserve_at_least(std::get<I>(annots), count), ...);
-        }(std::make_index_sequence<sizeof...(TAnnotations)>());
-    }
     template <class... TOtherAnnots>
     AST(AST<TOtherAnnots...>&& other, std::pmr::memory_resource* opt_annotations_memory = nullptr)
         : core(std::move(detail::AST_privates::core(other))),
@@ -1029,6 +1070,20 @@ public:
               std::move(detail::AST_privates::annots_tuple(other)), core.tree.size(),
               opt_annotations_memory ? opt_annotations_memory : std::pmr::get_default_resource())} {
     }
+
+    void reserve_at_least(uint32_t count) {
+        detail::reserve_at_least(core.tree, count);
+        [&]<size_t... I>(std::index_sequence<I...>) {
+            (detail::reserve_at_least(std::get<I>(annots), count), ...);
+        }(std::make_index_sequence<sizeof...(TAnnotations)>());
+    }
+    void strings_reserve_at_least(uint32_t count) {
+        detail::reserve_at_least(core.string_tokens, count);
+    }
+    void extras_reserve_at_least(uint32_t count) {
+        detail::reserve_at_least(core.extra, count);
+    }
+
     uint32_t size() const { return core.tree.size(); }
     template <concepts::detail::default_constructible... T>
         requires(sizeof...(T) > 0)
@@ -2556,6 +2611,9 @@ template <concepts::detail::default_constructible... TAnnotations>
 template <concepts::is_node_ptr TPtr>
 inline std::pair<AST<TAnnotations...>, TPtr> AST<TAnnotations...>::preorder(TPtr root) & {
     AST res_ast;
+    res_ast.reserve_at_least(core.tree.size());
+    res_ast.extras_reserve_at_least(core.extra.size());
+    res_ast.strings_reserve_at_least(core.string_tokens.size());
     auto res_ptr = deep_copy<DFSOrder::PreOrder, false>(*this, res_ast, root);
     return {std::move(res_ast), res_ptr};
 }
@@ -2565,6 +2623,9 @@ template <concepts::detail::default_constructible... TAnnotations>
 template <concepts::is_node_ptr TPtr>
 inline std::pair<AST<TAnnotations...>, TPtr> AST<TAnnotations...>::preorder(TPtr root) && {
     AST res_ast;
+    res_ast.reserve_at_least(core.tree.size());
+    res_ast.extras_reserve_at_least(core.extra.size());
+    res_ast.strings_reserve_at_least(core.string_tokens.size());
     auto res_ptr = deep_copy<DFSOrder::PreOrder, true>(*this, res_ast, root);
     return {std::move(res_ast), res_ptr};
 }
