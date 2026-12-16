@@ -1,4 +1,5 @@
 #include <iostream>
+#include <memory_resource>
 #include <utility>
 
 #include "annotation.hpp"
@@ -10,6 +11,9 @@
 
 using ast::lib::AST;
 using namespace ast::LC;
+
+std::array<char, 16 * 1024> arena_buf;
+std::pmr::monotonic_buffer_resource arena(std::begin(arena_buf), std::size(arena_buf));
 
 /*
 
@@ -23,7 +27,8 @@ FILE:
 
 std::pair<AST<>, Program> pseudo_parse() {
     using std::literals::operator""s;
-    AST<> ast;
+    AST<> ast(
+        ast::lib::pmr::CustomMemoryResources{.tree_memory = &arena, .annotations_memory = &arena});
     // l a. l b. l s. l z. a b s z
     auto ppower = [&ast] {
         auto inner_app = Application(ast,
@@ -126,10 +131,9 @@ int main() {
         astref.visit(prog) | printer;
         printer.OnNewLine().FlushWhitespace();
     }
-    auto aast = std::move(ast).annotate<TravTime>();
+    auto aast = std::move(ast).annotate<TravTime>(&arena);
     traverse(aast, prog, 0);
     auto dump = ast::lib::debug::ASTDump(aast);
-    // CHANGE 5
     dump.generate_labels(aast, prog);
     dump.interact(std::cin, std::cout);
 }
