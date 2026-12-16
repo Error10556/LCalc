@@ -891,12 +891,16 @@ struct lbnf_name<Bool> {
 /************************/
 
 namespace pmr {
+
 struct CustomMemoryResources {
     std::pmr::memory_resource* tree_memory{std::pmr::get_default_resource()};
     std::pmr::memory_resource* string_list_memory{std::pmr::get_default_resource()};
     std::pmr::memory_resource* extra_memory{std::pmr::get_default_resource()};
     std::pmr::memory_resource* annotations_memory{std::pmr::get_default_resource()};
 };
+
+// TODO single_memory_resource
+
 }  // namespace pmr
 
 template <concepts::detail::default_constructible... TAnnotations>
