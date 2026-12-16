@@ -7,8 +7,10 @@
 #include <cstring>
 #include <iosfwd>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <typeinfo>
 #include <vector>
 
@@ -54,15 +56,21 @@ ASTDump::ASTDump(const AST<Annots...>& ast) {
             tree[i] = std::bit_cast<std::array<std::uint32_t, 4>>(asttree[i]);
     }
     tree_labels.resize(tree.size());
-    extras = detail::AST_privates::extra(ast);
-    strings = detail::AST_privates::string_tokens(ast);
-    annot_names = {typeid(Annots).name()...};
-    [[maybe_unused]] auto blobify_vector = []<class T>(const std::vector<T>& v) {
-        std::vector<Blob> res;
-        res.reserve(v.size());
-        for (const T& item : v) res.emplace_back(item);
-        return res;
+    auto no_allocator = [](auto&& v) {
+        using orig_t = std::remove_cvref_t<decltype(v)>;
+        using ret_t = std::vector<std::ranges::range_value_t<orig_t>>;
+        return ret_t(v.begin(), v.end());
     };
+    extras = no_allocator(detail::AST_privates::extra(ast));
+    strings = no_allocator(detail::AST_privates::string_tokens(ast));
+    annot_names = {typeid(Annots).name()...};
+    [[maybe_unused]] auto blobify_vector =
+        []<class T, class Alloc>(const std::vector<T, Alloc>& v) {
+            std::vector<Blob> res;
+            res.reserve(v.size());
+            for (const T& item : v) res.emplace_back(item);
+            return res;
+        };
     annots.reserve(sizeof...(Annots));
     (annots.push_back(blobify_vector(detail::AST_privates::annots<Annots>(ast))), ...);
 }

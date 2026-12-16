@@ -885,9 +885,7 @@ struct ASTCore {
     std::pmr::vector<uint32_t> extra;
     ASTCore() = default;
     explicit ASTCore(pmr::CustomMemoryResources mr)
-        : tree(mr.tree_memory),
-          string_tokens(mr.string_list_memory),
-          extra(mr.extra_memory) {}
+        : tree(mr.tree_memory), string_tokens(mr.string_list_memory), extra(mr.extra_memory) {}
     ASTCore(const ASTCore& other, pmr::CustomMemoryResources mr)
         : tree(other.tree, mr.tree_memory),
           string_tokens(other.string_tokens, mr.string_list_memory),
@@ -916,55 +914,55 @@ struct AST_privates {
         return *ast.core;
     };
     template <concepts::is_ast_primary TAst>
-    static std::vector<detail::ASTNodeItem>& tree(TAst& ast) {
+    static std::pmr::vector<detail::ASTNodeItem>& tree(TAst& ast) {
         return ast.core.tree;
     }
     template <concepts::is_ast_primary TAst>
-    static const std::vector<detail::ASTNodeItem>& tree(const TAst& ast) {
+    static const std::pmr::vector<detail::ASTNodeItem>& tree(const TAst& ast) {
         return ast.core.tree;
     }
     template <concepts::is_ast_ref TAst>
-    static std::vector<detail::ASTNodeItem>& tree(const TAst& ast) {
+    static std::pmr::vector<detail::ASTNodeItem>& tree(const TAst& ast) {
         return ast.core->tree;
     }
     template <concepts::is_ast_primary TAst>
-    static std::vector<std::string>& string_tokens(TAst& ast) {
+    static std::pmr::vector<std::string>& string_tokens(TAst& ast) {
         return ast.core.string_tokens;
     }
     template <concepts::is_ast_primary TAst>
-    static const std::vector<std::string>& string_tokens(const TAst& ast) {
+    static const std::pmr::vector<std::string>& string_tokens(const TAst& ast) {
         return ast.core.string_tokens;
     }
     template <concepts::is_ast_ref TAst>
-    static std::vector<std::string>& string_tokens(const TAst& ast) {
+    static std::pmr::vector<std::string>& string_tokens(const TAst& ast) {
         return ast.core->string_tokens;
     }
     template <concepts::is_ast_primary TAst>
-    static std::vector<uint32_t>& extra(TAst& ast) {
+    static std::pmr::vector<uint32_t>& extra(TAst& ast) {
         return ast.core.extra;
     }
     template <concepts::is_ast_primary TAst>
-    static const std::vector<uint32_t>& extra(const TAst& ast) {
+    static const std::pmr::vector<uint32_t>& extra(const TAst& ast) {
         return ast.core.extra;
     }
     template <concepts::is_ast_ref TAst>
-    static std::vector<uint32_t>& extra(const TAst& ast) {
+    static std::pmr::vector<uint32_t>& extra(const TAst& ast) {
         return ast.core->extra;
     }
     template <class TAnnot, class... Annots>
         requires concepts::detail::same_as_any_of<TAnnot, Annots...>
-    static std::vector<TAnnot>& annots(AST<Annots...>& ast) {
-        return std::get<std::vector<TAnnot>>(ast.annots);
+    static std::pmr::vector<TAnnot>& annots(AST<Annots...>& ast) {
+        return std::get<std::pmr::vector<TAnnot>>(ast.annots);
     }
     template <class TAnnot, class... Annots>
         requires concepts::detail::same_as_any_of<TAnnot, Annots...>
-    static const std::vector<TAnnot>& annots(const AST<Annots...>& ast) {
-        return std::get<std::vector<TAnnot>>(ast.annots);
+    static const std::pmr::vector<TAnnot>& annots(const AST<Annots...>& ast) {
+        return std::get<std::pmr::vector<TAnnot>>(ast.annots);
     }
     template <class TAnnot, class... Annots>
         requires concepts::detail::same_as_any_of<TAnnot, Annots...>
-    static std::vector<TAnnot>& annots(const ASTRef<Annots...>& ast) {
-        return *std::get<std::vector<TAnnot>*>(ast.annots);
+    static std::pmr::vector<TAnnot>& annots(const ASTRef<Annots...>& ast) {
+        return *std::get<std::pmr::vector<TAnnot>*>(ast.annots);
     }
     template <concepts::is_ast_primary TAst>
     static auto& annots_tuple(TAst& ast) {
@@ -1101,7 +1099,7 @@ inline std::tuple<std::pmr::vector<TAnnotations>...> AST<TAnnotations...>::trans
     return [&]<int... OtherIndices, size_t... MyIndices>(
                std::integer_sequence<int, OtherIndices...>,
                std::index_sequence<MyIndices...>) -> return_type {
-        return {[&]() -> std::vector<TAnnotations> {
+        return {[&]() -> std::pmr::vector<TAnnotations> {
             if constexpr (OtherIndices == -1) {
                 return std::pmr::vector<TAnnotations>(default_size, default_annotations_memory);
             } else {
@@ -1129,7 +1127,7 @@ template <class... TAnnotations>
 class ASTRef {
     friend detail::AST_privates;
     detail::ASTCore* core;
-    std::tuple<std::vector<TAnnotations>*...> annots;
+    std::tuple<std::pmr::vector<TAnnotations>*...> annots;
 
 public:
     template <concepts::ast_annotated_by<TAnnotations...> TAst>
@@ -2498,7 +2496,7 @@ template <class TAnnot, concepts::is_node_ptr TPtr>
 inline TAnnot& AST<TAnnotations...>::annotation(TPtr ptr)
     requires(sizeof...(TAnnotations) > 0)
 {
-    return std::get<std::vector<TAnnot>>(annots)[detail::NodePtr_privates::Index(ptr)];
+    return std::get<std::pmr::vector<TAnnot>>(annots)[detail::NodePtr_privates::Index(ptr)];
 }
 
 template <concepts::detail::default_constructible... TAnnotations>
@@ -2508,7 +2506,7 @@ template <class TAnnot, concepts::is_node_ptr TPtr>
 inline const TAnnot& AST<TAnnotations...>::annotation(TPtr ptr) const
     requires(sizeof...(TAnnotations) > 0)
 {
-    return std::get<std::vector<TAnnot>>(annots)[detail::NodePtr_privates::Index(ptr)];
+    return std::get<std::pmr::vector<TAnnot>>(annots)[detail::NodePtr_privates::Index(ptr)];
 }
 
 template <concepts::detail::default_constructible... TAnnotations>
@@ -2581,7 +2579,7 @@ template <class TAnnot, concepts::is_node_ptr TPtr>
 inline TAnnot& ASTRef<TAnnotations...>::annotation(TPtr ptr) const
     requires(sizeof...(TAnnotations) > 0)
 {
-    return (*std::get<std::vector<TAnnot>*>(annots))[detail::NodePtr_privates::Index(ptr)];
+    return (*std::get<std::pmr::vector<TAnnot>*>(annots))[detail::NodePtr_privates::Index(ptr)];
 }
 
 template <class... TAnnotations>
