@@ -870,12 +870,12 @@ template <class T, class Alloc>
 constexpr inline void reserve_at_least(std::vector<T, Alloc>& vec, size_t cap) {
     size_t curcap = vec.capacity();
     if (curcap >= cap) return;
-    if (cap & (static_cast<size_t>(1) << (sizeof(size_t) * 8 - 1)))
-        curcap = vec.max_size();
+    const size_t mxsize = vec.max_size();
+    if (cap > mxsize) cap = mxsize;
+    if ((curcap & (static_cast<size_t>(1) << (sizeof(size_t) * 8 - 1))) || curcap * 2 < cap)
+        curcap = cap;
     else
-        do {
-            curcap *= 2;
-        } while (curcap < cap);
+        curcap *= 2;
     vec.reserve(curcap);
 }
 

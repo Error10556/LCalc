@@ -5,11 +5,11 @@ build:
 	cmake --build build/ -j10 $(CMAKE_BUILDFLAGS)
 
 debug:
-	cmake -S . -B debug/ -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ $(CMAKE_CONFFLAGS)
+	cmake -S . -B debug/ -DCMAKE_BUILD_TYPE=Debug $(CMAKE_CONFFLAGS)
 	cmake --build debug/ -j10 $(CMAKE_BUILDFLAGS)
 
 coverage:
-	cmake -S . -B coverage/ -DCMAKE_BUILD_TYPE=Coverage -DCMAKE_CXX_COMPILER=g++ $(CMAKE_CONFFLAGS)
+	cmake -S . -B coverage/ -DCMAKE_BUILD_TYPE=Coverage $(CMAKE_CONFFLAGS)
 	cmake --build coverage/ -j10 $(CMAKE_BUILDFLAGS)
 
 buildprofile:
