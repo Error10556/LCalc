@@ -52,11 +52,12 @@ class AST<TAnnotations...>
 │ If annotation structs are specified, creates one of each for every syntax node.
 │ Token values are not syntax nodes and cannot be annotated.
 │
-├── AST()
-├── explicit AST(ast::lib::pmr::CustomMemoryResources mr)
+├── AST(uint32_t reserved = 128)
+├── explicit AST(ast::lib::pmr::CustomMemoryResources mr, uint32_t reserved = 128)
 │     New empty syntax tree. Optionally specify custom memory resources to allocate vectors in.
 │     The default memory resource is std::pmr::get_default_resource(),
 │     which uses ::new and ::delete/::delete[] unless configured otherwise.
+│     Initially reserves some space for tree nodes, 128 nodes by default.
 │
 ├── AST(const AST&) = default
 │     A copy-constructed AST uses the default memory resource: std::pmr::get_default_resource(),
@@ -70,10 +71,6 @@ class AST<TAnnotations...>
 │
 ├── AST(AST&&, pmr::CustomMemoryResources mr)
 │     Moves the data into new memory resources.
-│
-├── AST(const AST& other, ast::lib::pmr::CustomMemoryResources mr)
-│     Copies the other AST data structure verbatim,
-│     allocating the copied data in the specified memory resources.
 │
 ├── AST& operator=(const AST&) = default
 ├── AST& operator=(AST&&) = default
@@ -358,7 +355,9 @@ class LabelledRuleObject<TAst>
   Memory resources for resource allocation by the AST class.
 
 struct CustomMemoryResources
-│ Allows to specify custom memory to hold the AST tree data.
+│ Allows to specify custom memory to hold the AST tree data. Helper.
+│ WARNING: do not store this struct!
+│ UB if the backing array of annotations_memory goes out of scope.
 │
 ├── std::pmr::memory_resource* tree_memory
 │     Used to store the vector of AST nodes.
@@ -372,14 +371,18 @@ struct CustomMemoryResources
 │
 └── std::initializer_list<std::pmr::memory_resource*> annotations_memory
       Used to store vectors of annotation structures.
-      The i-th vector of annotations (counting from 0) uses the (i % n)-th resource.
+      The i-th vector of annotations (counting from 0) uses the (i % n)-th resource,
+      where n is annotations_memory.size().
+      If n is 0, std::pmr::get_default_resource() is used,
+      which uses ::new and ::delete/::delete[] unless configured otherwise.
 
 class SingleVectorMemoryResource
-│ Consumes less memory than a std::pmr::monotonic_buffer_resource if used by a **single** vector.
+│ Consumes less memory than a std::pmr::monotonic_buffer_resource if used by a **single** vector
+│ and reallocations take place.
 │ Initially allocates the vector data at the start of the buffer.
 │ On each reallocation, alternates between the start and the end of the buffer.
 │ Using SingleVectorMemoryResource for anything other than a single vector is misuse.
-│ Falls back to the provided upstream resource if misused.
+│ Falls back to the provided upstream resource if misused or if buffer capacity is exhausted.
 │
 │ Remember to link with single-vector-memory-resource.cpp when using this class!
 │
@@ -925,10 +928,12 @@ struct lbnf_name<Bool> {
 
 namespace pmr {
 
+// DO NOT STORE
 struct CustomMemoryResources {
     std::pmr::memory_resource* tree_memory{std::pmr::get_default_resource()};
     std::pmr::memory_resource* string_list_memory{std::pmr::get_default_resource()};
     std::pmr::memory_resource* extra_memory{std::pmr::get_default_resource()};
+    // BEWARE of the backing array lifetime!
     std::initializer_list<std::pmr::memory_resource*> annotations_memory{
         std::pmr::get_default_resource()};
 };
@@ -1128,8 +1133,8 @@ class AST {
     friend detail::AST_privates;
 
 public:
-    AST() : AST(pmr::CustomMemoryResources{}) {}
-    explicit AST(pmr::CustomMemoryResources mr)
+    AST(uint32_t reserved_space = 128) : AST(pmr::CustomMemoryResources{}, reserved_space) {}
+    explicit AST(pmr::CustomMemoryResources mr, uint32_t reserved_space = 128)
         : core(mr), annots([&]<size_t... I>(std::index_sequence<I...>) {
               using annots_t = decltype(annots);
               const size_t n_annot_resources = mr.annotations_memory.size();
@@ -1139,7 +1144,7 @@ public:
                   return annots_t{std::tuple_element_t<I, annots_t>(
                       {mr.annotations_memory.begin()[I % n_annot_resources]})...};
           }(std::make_index_sequence<sizeof...(TAnnotations)>())) {
-        reserve_at_least(128);
+        reserve_at_least(reserved_space);
     }
 
     AST(const AST& other) = default;
@@ -1200,7 +1205,8 @@ public:
     template <concepts::detail::default_constructible... T>
         requires(sizeof...(T) > 0)
     AST<TAnnotations..., T...> annotate(
-        std::initializer_list<std::pmr::memory_resource*> new_annotations_memory) && {
+        std::initializer_list<std::pmr::memory_resource*> new_annotations_memory = {
+            std::pmr::get_default_resource()}) && {
         return AST<TAnnotations..., T...>(std::move(*this), new_annotations_memory);
     }
 
@@ -1261,23 +1267,27 @@ template <bool ReplaceAllocators, class... TOtherAnnots>
 inline std::tuple<std::pmr::vector<TAnnotations>...> AST<TAnnotations...>::transform_annotations(
     std::tuple<TOtherAnnots...>&& other, uint32_t default_size,
     std::initializer_list<std::pmr::memory_resource*> new_annotations_memory) {
-    if (!new_annotations_memory.size()) new_annotations_memory = {std::pmr::get_default_resource()};
     const size_t n_annot_resources = new_annotations_memory.size();
     using return_type = std::tuple<std::pmr::vector<TAnnotations>...>;
-    static constexpr auto other_indices =
-        std::integer_sequence<int, detail::pack_find_v<TAnnotations, TOtherAnnots...>...>();
+    static constexpr auto other_indices = std::integer_sequence<
+        int, detail::pack_find_v<std::pmr::vector<TAnnotations>, TOtherAnnots...>...>();
     return [&]<int... OtherIndices, size_t... MyIndices>(
                std::integer_sequence<int, OtherIndices...>,
                std::index_sequence<MyIndices...>) -> return_type {
         return {[&]() -> std::pmr::vector<TAnnotations> {
             if constexpr (OtherIndices == -1) {
                 return std::pmr::vector<TAnnotations>(
-                    default_size, new_annotations_memory.begin()[MyIndices % n_annot_resources]);
+                    default_size,
+                    n_annot_resources
+                        ? new_annotations_memory.begin()[MyIndices % n_annot_resources]
+                        : std::pmr::get_default_resource());
             } else {
                 if constexpr (ReplaceAllocators)
                     return std::pmr::vector<TAnnotations>(
                         std::move(std::get<OtherIndices>(other)),
-                        new_annotations_memory.begin()[MyIndices % n_annot_resources]);
+                        n_annot_resources
+                            ? new_annotations_memory.begin()[MyIndices % n_annot_resources]
+                            : std::pmr::get_default_resource());
                 else
                     return std::move(std::get<OtherIndices>(other));
             }
