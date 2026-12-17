@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -36,7 +35,7 @@ public:
     };
     std::vector<std::array<std::uint32_t, 4>> tree;
     std::vector<std::string> tree_labels;
-    std::vector<std::uint32_t> extras;
+    std::vector<detail::Word8> extras;
     std::vector<std::string> strings;
     std::vector<std::vector<Blob>> annots;
     std::vector<std::string> annot_names;
@@ -53,7 +52,7 @@ ASTDump::ASTDump(const AST<Annots...>& ast) {
         auto&& asttree = detail::AST_privates::tree(ast);
         tree.resize(asttree.size());
         for (std::size_t i = 0; i < tree.size(); i++)
-            tree[i] = std::bit_cast<std::array<std::uint32_t, 4>>(asttree[i]);
+            tree[i] = detail::load<std::array<std::uint32_t, 4>>(asttree[i].data, 0);
     }
     tree_labels.resize(tree.size());
     auto no_allocator = [](auto&& v) {

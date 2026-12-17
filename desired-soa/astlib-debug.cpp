@@ -19,7 +19,7 @@ void write_hex_byte(std::ostream& out, unsigned char byte) {
 
 void write_value(std::ostream& out, std::uint32_t word) {
     // out << "0x";
-    for (int shift = 8; shift >= 0; shift -= 8)
+    for (int shift = 24; shift >= 0; shift -= 8)
         write_hex_byte(out, static_cast<unsigned char>(word >> shift));
 }
 
@@ -29,6 +29,12 @@ void write_value(std::ostream& out, const std::array<std::uint32_t, 4>& row) {
         out.put(' ');
         write_value(out, row[i]);
     }
+}
+
+void write_value(std::ostream& out, const detail::Word8& word) {
+    write_value(out, detail::load<uint32_t>(word.data, 0));
+    out.put(' ');
+    write_value(out, detail::load<uint32_t>(word.data, 4));
 }
 
 void write_value(std::ostream& out, const std::string& value) {

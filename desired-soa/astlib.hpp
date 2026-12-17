@@ -98,7 +98,7 @@ class AST<TAnnotations...>
 │     Pre-allocates memory for the given number of stringlike token values.
 │
 ├── void extras_reserve_at_least(uint32_t count)
-│     Pre-allocates the given number of 32-bit words for extra data.
+│     Pre-allocates the given number of 8-byte words for extra data.
 │
 ├── uint32_t size() const
 │     The number of syntax nodes (list nodes and polymorphic nodes) in the AST.
@@ -292,7 +292,7 @@ class Array<TAst, TItem>
 │
 ├── struct ItemRefWrapper  (provided if TItem != std::string)
 │   │ Returned instead of non-const item references.
-│   │ Invalidated after any change has been made to the AST structure!
+│   │ The array accessor must outlive the wrapper. Structural changes invalidate it.
 │   │ This is necessary because we have to implement cache write-through and, in case of TItem being
 │   │ a NodePtr, to cast raw indices to typed pointers.
 │   │
@@ -492,7 +492,10 @@ is_token<T>
 
 #include <algorithm>
 #include <array>
+#include <cassert>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <iterator>
 #include <memory_resource>
@@ -974,10 +977,42 @@ class ASTRef;
 
 namespace detail {
 
+template <class T, size_t N>
+    requires std::is_trivially_copyable_v<T>
+[[maybe_unused]] inline T load(const std::array<std::byte, N>& bytes, size_t offset) noexcept {
+    static_assert(sizeof(T) <= N);
+    assert(offset <= N - sizeof(T));
+    T value;
+    std::memcpy(&value, bytes.data() + offset, sizeof(T));
+    return value;
+}
+
+template <class T, size_t N>
+    requires std::is_trivially_copyable_v<T>
+[[maybe_unused]] inline void store(std::array<std::byte, N>& bytes, size_t offset, T value) noexcept {
+    static_assert(sizeof(T) <= N);
+    assert(offset <= N - sizeof(T));
+    std::memcpy(bytes.data() + offset, &value, sizeof(T));
+}
+
 struct alignas(8) ASTNodeItem {
-    uint32_t info;
-    std::array<uint32_t, 3> children;
+    std::array<std::byte, 16> data{};
+
+    uint32_t info() const { return load<uint32_t>(data, 0); }
+    void info(uint32_t value) { store(data, 0, value); }
+    uint32_t payload_index() const { return load<uint32_t>(data, 4); }
+    void payload_index(uint32_t value) { store(data, 4, value); }
 };
+
+struct alignas(8) Word8 {
+    std::array<std::byte, 8> data{};
+};
+
+static_assert(sizeof(ASTNodeItem) == 16 && sizeof(Word8) == 8);
+
+constexpr size_t extra_words(size_t bytes) {
+    return bytes / sizeof(Word8) + (bytes % sizeof(Word8) != 0);
+}
 
 struct ASTNewNodeInfo {
     uint32_t node_index;
@@ -1001,7 +1036,17 @@ constexpr inline void reserve_at_least(std::vector<T, Alloc>& vec, size_t cap) {
 struct ASTCore {
     std::pmr::vector<detail::ASTNodeItem> tree;
     std::pmr::vector<std::string> string_tokens;
-    std::pmr::vector<uint32_t> extra;
+    std::pmr::vector<detail::Word8> extra;
+
+    // The extra index counts Word8 elements. Byte offsets are relative to that index.
+    template <class T>
+    T load_extra(uint32_t start, size_t offset) const {
+        return load<T>(extra[start + offset / sizeof(Word8)].data, offset % sizeof(Word8));
+    }
+    template <class T>
+    void store_extra(uint32_t start, size_t offset, T value) {
+        store(extra[start + offset / sizeof(Word8)].data, offset % sizeof(Word8), value);
+    }
 
     ASTCore() = default;
     explicit ASTCore(pmr::CustomMemoryResources mr)
@@ -1023,7 +1068,7 @@ struct ASTCore {
     ASTCore& operator=(ASTCore&&) = default;
 
     ASTCore(std::pmr::vector<detail::ASTNodeItem> tree, std::pmr::vector<std::string> string_tokens,
-            std::pmr::vector<uint32_t> extra)
+            std::pmr::vector<detail::Word8> extra)
         : tree(std::move(tree)), string_tokens(std::move(string_tokens)), extra(std::move(extra)) {}
 
     ~ASTCore() = default;
@@ -1067,15 +1112,15 @@ struct AST_privates {
         return ast.core->string_tokens;
     }
     template <concepts::is_ast_primary TAst>
-    static std::pmr::vector<uint32_t>& extra(TAst& ast) {
+    static std::pmr::vector<detail::Word8>& extra(TAst& ast) {
         return ast.core.extra;
     }
     template <concepts::is_ast_primary TAst>
-    static const std::pmr::vector<uint32_t>& extra(const TAst& ast) {
+    static const std::pmr::vector<detail::Word8>& extra(const TAst& ast) {
         return ast.core.extra;
     }
     template <concepts::is_ast_ref TAst>
-    static std::pmr::vector<uint32_t>& extra(const TAst& ast) {
+    static std::pmr::vector<detail::Word8>& extra(const TAst& ast) {
         return ast.core->extra;
     }
     template <class TAnnot, class... Annots>
@@ -1102,9 +1147,8 @@ struct AST_privates {
         return ast.annots;
     }
     template <concepts::is_ast_primary TAst>
-    static ASTNewNodeInfo emplace_back(TAst& ast, uint32_t nextra, uint32_t nstrings,
-                                       bool needs_8byte_align) {
-        return ast.emplace_back(nextra, nstrings, needs_8byte_align);
+    static ASTNewNodeInfo emplace_back(TAst& ast, uint32_t nextra, uint32_t nstrings) {
+        return ast.emplace_back(nextra, nstrings);
     }
 };
 
@@ -1129,7 +1173,7 @@ class AST {
         std::tuple<TOtherAnnots...>&& other, uint32_t default_size,
         std::initializer_list<std::pmr::memory_resource*> new_annotations_memory);
 
-    detail::ASTNewNodeInfo emplace_back(uint32_t nextra, uint32_t nstrings, bool needs_8byte_align);
+    detail::ASTNewNodeInfo emplace_back(uint32_t nextra, uint32_t nstrings);
     friend detail::AST_privates;
 
 public:
@@ -1243,14 +1287,9 @@ public:
 
 template <concepts::detail::default_constructible... TAnnotations>
     requires(detail::pairwise_different_v<TAnnotations...>)
-detail::ASTNewNodeInfo AST<TAnnotations...>::emplace_back(uint32_t nextra, uint32_t nstrings,
-                                                          bool needs_8byte_align) {
+detail::ASTNewNodeInfo AST<TAnnotations...>::emplace_back(uint32_t nextra, uint32_t nstrings) {
     uint32_t res_index = core.tree.size();
     core.tree.emplace_back();
-    // PROBLEM: vector data is 4 byte aligned and can be reallocated.
-    if (needs_8byte_align && nextra && (core.extra.size() & 1)) {
-        core.extra.emplace_back();
-    }
     uint32_t extra_index = core.extra.size();
     uint32_t strings_index = core.string_tokens.size();
     core.extra.resize(extra_index + nextra);
@@ -1587,8 +1626,8 @@ auto Visit<TNodePtr...>::operator()(Visitor&& visitor)
     size_t totalindex = 0;
     const auto& treenodes = ast->tree;
     for (size_t i = 0; i < std::size(indices); i++) {
-        if (coefs[i] == 1) continue;  // Must not access treenodes[i].info of a singleton variant
-        totalindex = totalindex * coefs[i] + treenodes[indices[i]].info;
+        if (coefs[i] == 1) continue;  // Must not access treenodes[i].info() of a singleton variant
+        totalindex = totalindex * coefs[i] + treenodes[indices[i]].info();
     }
     return vtable[totalindex](std::forward<Visitor>(visitor), *ast, indices);
 }
@@ -1656,49 +1695,6 @@ public:
 }  // namespace traits
 
 namespace detail {
-template <concepts::is_ast TAst, class... Ts>
-    requires(sizeof...(Ts) > 0) &&
-            (... &&
-             std::same_as<std::remove_cvref_t<pack_index_t<0, Ts...>>, std::remove_cvref_t<Ts>>)
-std::pair<ASTNodeItem, ASTNewNodeInfo> emplace_scalar_array(TAst& ast, Ts&&... args) {
-    using T = std::remove_cvref_t<pack_index_t<0, Ts...>>;
-    static constexpr bool Is8ByteAligned = sizeof(T) == 8;
-    static constexpr uint32_t LongListInlineTs = sizeof(uint32_t) * 2 / sizeof(T);
-    static constexpr uint32_t ShortListInlineTs =
-        sizeof(uint32_t) * (3 - Is8ByteAligned) / sizeof(T);
-    static constexpr size_t N = sizeof...(args);
-    static constexpr bool IsShortList = N <= ShortListInlineTs;
-    static constexpr size_t ExtrasSize =
-        IsShortList
-            ? 0
-            : (N - LongListInlineTs) * ((sizeof(T) + sizeof(uint32_t) - 1) / sizeof(uint32_t));
-    static constexpr size_t InlineItems = IsShortList ? ShortListInlineTs : LongListInlineTs;
-    std::pair<ASTNodeItem, ASTNewNodeInfo> res;
-    auto& [item, mempos] = res;
-    mempos = AST_privates::emplace_back(ast, ExtrasSize, 0, Is8ByteAligned);
-    item.info = N;
-    T* ptr_inline = reinterpret_cast<T*>(&item.children[Is8ByteAligned]);
-    T* ptr_extras;
-    if constexpr (IsShortList)
-        ptr_extras = nullptr;
-    else
-        ptr_extras = reinterpret_cast<T*>(&AST_privates::extra(ast)[mempos.extras_index]);
-
-    [&]<size_t... Indices>(std::index_sequence<Indices...>) {
-        (
-            [&]() {
-                if constexpr (Indices < InlineItems) {
-                    ptr_inline[Indices] = std::forward<Ts>(args);
-                } else {
-                    ptr_extras[Indices - InlineItems] = std::forward<Ts>(args);
-                }
-            }(),
-            ...);
-    }(std::make_index_sequence<N>());
-    detail::AST_privates::tree(ast)[mempos.node_index] = item;
-    return res;
-}
-
 template <class TOwner, bool IsReverse>
 struct iterator_templated {
 private:
@@ -1786,45 +1782,46 @@ public:
 
 template <class T>
 class ArrayOfScalars {
-    static constexpr bool Is8ByteAligned = sizeof(T) == 8;
-    static constexpr uint32_t LongListInlineTs = sizeof(uint32_t) * 2 / sizeof(T);
-    static constexpr uint32_t ShortListInlineTs =
-        sizeof(uint32_t) * (3 - Is8ByteAligned) / sizeof(T);
+    // Short lists use all bytes after the size (with padding for 8-byte elements).
+    // Long lists reserve the second uint32_t for the starting Word8 index.
+    static_assert(sizeof(Word8) % sizeof(T) == 0);
+    static constexpr size_t ShortStart = sizeof(T) == 8 ? 8 : 4;
+    static constexpr size_t LongStart = 8;
+    static constexpr size_t ShortCapacity = (sizeof(ASTNodeItem) - ShortStart) / sizeof(T);
+    static constexpr size_t LongCapacity = (sizeof(ASTNodeItem) - LongStart) / sizeof(T);
 
 protected:
     detail::ASTCore* ast;
 
 private:
-    detail::ASTNodeItem fields alignas(8){};  // {size, {data|extra_ptr, data, data}}
+    ASTNodeItem fields{};
 
 protected:
     uint32_t myindex;
 
 private:
-    uint32_t extras_index() const { return fields.children[0]; }
-    uint32_t& extras_index() { return fields.children[0]; }
-    T* extras() const { return reinterpret_cast<T*>(ast->extra.data() + extras_index()); }
-    bool is_short_list() const { return is_short_list(size()); }
-    static constexpr bool is_short_list(uint32_t size) { return size <= ShortListInlineTs; }
-    detail::ASTNodeItem& ast_tree_storage() { return ast->tree[myindex]; }
-    std::pair<T&, T*> get_by_index_transparent(uint32_t index) {
-        using result_t = std::pair<T&, T*>;
-        if (is_short_list())
-            return {reinterpret_cast<T*>(&fields.children[Is8ByteAligned])[index],
-                    reinterpret_cast<T*>(&ast_tree_storage().children[Is8ByteAligned]) + index};
-        else
-            return index < ShortListInlineTs
-                       ? result_t(reinterpret_cast<T*>(&fields.children[1])[index],
-                                  reinterpret_cast<T*>(&ast_tree_storage().children[1]) + index)
-                       : result_t(extras()[index - ShortListInlineTs], nullptr);
+    static constexpr bool is_short_list(uint32_t size) { return size <= ShortCapacity; }
+
+    size_t inline_capacity() const { return is_short_list(size()) ? ShortCapacity : LongCapacity; }
+    size_t inline_offset(uint32_t index) const {
+        return (is_short_list(size()) ? ShortStart : LongStart) + index * sizeof(T);
     }
+
     T get_by_index(uint32_t index) const {
-        if (is_short_list())
-            return reinterpret_cast<const T*>(&fields.children[Is8ByteAligned])[index];
-        else
-            return index < ShortListInlineTs
-                       ? reinterpret_cast<const T*>(&fields.children[1])[index]
-                       : extras()[index - ShortListInlineTs];
+        if (index >= inline_capacity())
+            return ast->load_extra<T>(fields.payload_index(), (index - LongCapacity) * sizeof(T));
+        return load<T>(fields.data, inline_offset(index));
+    }
+
+    template <bool Commit = true>
+    void set_by_index(uint32_t index, T value) {
+        if (index >= inline_capacity()) {
+            ast->store_extra(fields.payload_index(), (index - LongCapacity) * sizeof(T), value);
+            return;
+        }
+        const auto offset = inline_offset(index);
+        store(fields.data, offset, value);
+        if constexpr (Commit) store(ast->tree[myindex].data, offset, value);
     }
 
 public:
@@ -1839,33 +1836,31 @@ public:
     using const_reverse_iterator = iterator_templated<const ArrayOfScalars, true>;
 
     struct ItemRefWrapper {
-        T& item;
-        T* opt_storage_ptr;
-        operator T() const { return item; }
-        T read() const { return item; }
+        operator T() const { return read(); }
+        T read() const { return owner->get_by_index(index); }
         ItemRefWrapper& operator=(T other) {
-            item = other;
-            if (opt_storage_ptr) *opt_storage_ptr = other;
+            owner->set_by_index(index, other);
             return *this;
         }
+        ItemRefWrapper(const ItemRefWrapper&) = default;
+        ItemRefWrapper& operator=(const ItemRefWrapper& other) { return *this = other.read(); }
         ItemRefWrapper& assign(T other) { return *this = other; }
 
     private:
         friend ArrayOfScalars;
-        friend iterator;
-        explicit ItemRefWrapper(T& item) : item{item}, opt_storage_ptr{nullptr} {}
-        ItemRefWrapper(T& item, T* storage_ptr) : item{item}, opt_storage_ptr{storage_ptr} {}
-        explicit ItemRefWrapper(std::pair<T&, T*> p) : ItemRefWrapper(p.first, p.second) {}
+        ArrayOfScalars* owner;
+        uint32_t index;
+        ItemRefWrapper(ArrayOfScalars& owner, uint32_t index) : owner{&owner}, index{index} {}
     };
 
-    uint32_t size() const { return fields.info; }
-    bool empty() const { return !fields.info; }
+    uint32_t size() const { return fields.info(); }
+    bool empty() const { return !size(); }
     ItemRefWrapper at(uint32_t index) {
         if (index >= size()) throw std::range_error("AST List access: index out of range");
         return (*this)[index];
     }
     ItemRefWrapper operator[](uint32_t index) {
-        return ItemRefWrapper(get_by_index_transparent(index));
+        return ItemRefWrapper(*this, index);
     }
     T at(uint32_t index) const {
         if (index >= size()) throw std::range_error("AST List access: index out of range");
@@ -1879,12 +1874,12 @@ public:
     const_iterator end() const { return {*this, size()}; }
     const_iterator cbegin() const { return {*this, 0}; }
     const_iterator cend() const { return {*this, size()}; }
-    reverse_iterator rbegin() { return {*this, 0}; }
-    reverse_iterator rend() { return {*this, size()}; }
-    const_reverse_iterator rbegin() const { return {*this, 0}; }
-    const_reverse_iterator rend() const { return {*this, size()}; }
-    const_reverse_iterator crbegin() const { return {*this, 0}; }
-    const_reverse_iterator crend() const { return {*this, size()}; }
+    reverse_iterator rbegin() { return {*this, size()}; }
+    reverse_iterator rend() { return {*this, 0}; }
+    const_reverse_iterator rbegin() const { return {*this, size()}; }
+    const_reverse_iterator rend() const { return {*this, 0}; }
+    const_reverse_iterator crbegin() const { return {*this, size()}; }
+    const_reverse_iterator crend() const { return {*this, 0}; }
 
     template <class U>
     U& annotation() {
@@ -1897,22 +1892,19 @@ public:
 
     template <concepts::is_ast_primary TAst>
     static ASTNewNodeInfo reserve_space(TAst& ast, uint32_t size) {
-        if (is_short_list(size))
-            return detail::AST_privates::emplace_back(ast, 0, 0, Is8ByteAligned);
-        return detail::AST_privates::emplace_back(ast, size - LongListInlineTs, 0, Is8ByteAligned);
+        const auto words = is_short_list(size) ? 0 : extra_words((size - LongCapacity) * sizeof(T));
+        return AST_privates::emplace_back(ast, words, 0);
     }
 
     template <std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T>)
     ArrayOfScalars(ASTCore& ast, ASTNewNodeInfo reserved_space, Range&& range) : ast{&ast} {
-        const uint32_t n = fields.info = std::size(range);
-        if (!is_short_list(n)) extras_index() = reserved_space.extras_index;
+        const uint32_t n = std::ranges::size(range);
+        fields.info(n);
+        if (!is_short_list(n)) fields.payload_index(reserved_space.extras_index);
         myindex = reserved_space.node_index;
-        auto my_iter = begin();
-        for (auto&& i : std::forward<Range>(range)) {
-            *my_iter = i;
-            ++my_iter;
-        }
+        uint32_t index = 0;
+        for (auto&& value : range) set_by_index<false>(index++, value);
         ast.tree[reserved_space.node_index] = fields;
     }
 
@@ -1922,11 +1914,8 @@ public:
         : ArrayOfScalars(AST_privates::core(ast), reserve_space(ast, std::ranges::size(range)),
                          std::forward<Range>(range)) {}
     template <concepts::is_ast_primary TAst, std::same_as<T>... Items>
-    ArrayOfScalars(TAst& ast, Items... items) : ast{&AST_privates::core(ast)} {
-        auto [fields, mempos] = detail::emplace_scalar_array(ast, items...);
-        this->fields = fields;
-        this->myindex = mempos.node_index;
-    }
+    ArrayOfScalars(TAst& ast, Items... items)
+        : ArrayOfScalars(ast, std::array<T, sizeof...(Items)>{items...}) {}
     template <concepts::is_ast_primary TAst, std::ranges::range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, T> &&
                  !std::ranges::sized_range<Range>)
@@ -2083,7 +2072,7 @@ class Array<std::string> {
     auto strings() const { return m_ast->string_tokens.begin() + strings_ptr; }
     Array(detail::ASTCore& ast, uint32_t index) : Array(ast, ast.tree[index], index) {}
     Array(detail::ASTCore& ast, detail::ASTNodeItem data, uint32_t index)
-        : m_ast{&ast}, m_size{data.info}, strings_ptr{data.children[0]}, myindex{index} {}
+        : m_ast{&ast}, m_size{data.info()}, strings_ptr{data.payload_index()}, myindex{index} {}
     Array(detail::ASTCore& ast, uint32_t size, uint32_t strings_ptr, uint32_t index)
         : m_ast{&ast}, m_size{size}, strings_ptr{strings_ptr}, myindex{index} {}
 
@@ -2138,18 +2127,19 @@ private:
 
     template <concepts::is_ast_primary TAst>
     static detail::ASTNewNodeInfo reserve_space(TAst& ast, uint32_t size) {
-        return detail::AST_privates::emplace_back(ast, 0, size, false);
+        return detail::AST_privates::emplace_back(ast, 0, size);
     }
 
     template <std::ranges::sized_range Range>
         requires(std::same_as<std::ranges::range_value_t<Range>, std::string>)
     Array(detail::ASTCore& ast, detail::ASTNewNodeInfo reserved_space, Range&& range)
-        : m_ast{&ast}, m_size{std::ranges::size(range)} {
+        : m_ast{&ast}, m_size{static_cast<uint32_t>(std::ranges::size(range))} {
         myindex = reserved_space.node_index;
         strings_ptr = reserved_space.strings_index;
         std::ranges::copy(std::forward<Range>(range),
                           ast.string_tokens.begin() + reserved_space.strings_index);
-        ast.tree[myindex] = {size(), {strings_ptr, 0, 0}};
+        ast.tree[myindex].info(size());
+        ast.tree[myindex].payload_index(strings_ptr);
     }
 
     template <concepts::is_ast_primary TAst, std::ranges::sized_range Range>
@@ -2239,7 +2229,7 @@ private:
         std::tuple<std::array<LabelFieldBytePos, NPtrs>, std::array<LabelFieldBytePos, NDoubles>,
                    std::array<LabelFieldBytePos, NInts>, std::array<LabelFieldBytePos, NChars>,
                    std::array<LabelFieldBytePos, NBools>>;
-    static consteval std::tuple<scalars_layout_t, size_t, int, bool> make_scalars_layout() {
+    static consteval std::tuple<scalars_layout_t, size_t, int> make_scalars_layout() {
         scalars_layout_t res;
         size_t inline_pos = sizeof(detail::ASTNodeItem) - InlineSpace;
         size_t iptr = 0;
@@ -2285,7 +2275,6 @@ private:
             inline_pos += 4UL;
         }
         size_t extra_pos = 0;
-        bool needs_8byte_align = iint < NInts || idouble < NDoubles;
         for (; iint < NInts; iint++) {
             get<2>(res)[iint] = {Location::Extra, extra_pos};
             extra_pos += sizeof(Integer);
@@ -2306,9 +2295,9 @@ private:
             get<4>(res)[ibool] = {Location::Extra, extra_pos};
             extra_pos += sizeof(Bool);
         }
-        return {res, extra_pos, place_to_store_node_index, needs_8byte_align};
+        return {res, extra_pos, place_to_store_node_index};
     }
-    static constexpr std::tuple<scalars_layout_t, size_t, int, bool> ScalarsResult_ =
+    static constexpr std::tuple<scalars_layout_t, size_t, int> ScalarsResult_ =
         make_scalars_layout();
     static constexpr scalars_layout_t ScalarsLayout = get<0>(ScalarsResult_);
 
@@ -2324,12 +2313,11 @@ public:
     {
         return 4UL * !!TStoresTag;
     }
-    static constexpr bool Needs8ByteAlignment = get<3>(ScalarsResult_);
     static constexpr size_t StringCount = NStrings;
-    static constexpr size_t ExtraSpaceInts = (get<1>(ScalarsResult_) + 3) / 4;
+    static constexpr size_t ExtraWords = extra_words(get<1>(ScalarsResult_));
     static constexpr int PlaceToStoreNodeIndex = get<2>(ScalarsResult_);
     static constexpr size_t ExtraPtrOffset()
-        requires(ExtraSpaceInts > 0)
+        requires(ExtraWords > 0)
     {
         return 4UL * (!!TStoresTag + !!NStrings);
     }
@@ -2367,35 +2355,27 @@ public:
     using layout_t = LabelLayout<TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>;
 
 private:
-    std::array<char, sizeof(detail::ASTNodeItem)> inline_data alignas(8){};
+    ASTNodeItem inline_data{};
     ConditionalIndex<layout_t::PlaceToStoreNodeIndex == -1> cond_index [[no_unique_address]];
 
     template <class TScalar, size_t Pos>
     TScalar get_inline_scalar() const {
-        return *reinterpret_cast<const TScalar*>(inline_data.data() + Pos);
+        return load<TScalar>(inline_data.data, Pos);
     }
 
     uint32_t extras_offset() const {
         return get_inline_scalar<uint32_t, layout_t::ExtraPtrOffset()>();
     }
 
-    char* extras() const
-        requires(layout_t::ExtraSpaceInts > 0)
-    {
-        return reinterpret_cast<char*>(&astcore->extra[extras_offset()]);
-    }
-
     uint32_t strings_offset() const {
         return get_inline_scalar<uint32_t, layout_t::StringPtrOffset()>();
     }
 
-    uint32_t& mut_index() {
+    void set_index(uint32_t value) {
         if constexpr (layout_t::PlaceToStoreNodeIndex == -1)
-            return cond_index.separately_stored_index();
+            cond_index.separately_stored_index() = value;
         else
-            // return get_inline_scalar<uint32_t, layout_t::PlaceToStoreNodeIndex>();
-            return *reinterpret_cast<uint32_t*>(inline_data.data() +
-                                                layout_t::PlaceToStoreNodeIndex);
+            store(inline_data.data, layout_t::PlaceToStoreNodeIndex, value);
     }
 
     template <class TScalar, LabelFieldBytePos Pos>
@@ -2403,7 +2383,7 @@ private:
         if constexpr (Pos.first == LabelFieldLocation::Inline)
             return get_inline_scalar<TScalar, Pos.second>();
         else
-            return *reinterpret_cast<TScalar*>(extras() + Pos.second);
+            return astcore->load_extra<TScalar>(extras_offset(), Pos.second);
     }
 
 public:
@@ -2420,10 +2400,8 @@ public:
 private:
     template <class TScalar, size_t Pos, bool Commit = true>
     void set_inline_scalar(TScalar value) {
-        *reinterpret_cast<TScalar*>(inline_data.data() + Pos) = value;
-        if constexpr (Commit)
-            *reinterpret_cast<TScalar*>(reinterpret_cast<char*>(&astcore->tree[index()]) + Pos) =
-                value;
+        store(inline_data.data, Pos, value);
+        if constexpr (Commit) store(astcore->tree[index()].data, Pos, value);
     }
 
     template <class TScalar, LabelFieldBytePos Pos, bool Commit = true>
@@ -2431,7 +2409,7 @@ private:
         if constexpr (Pos.first == LabelFieldLocation::Inline)
             set_inline_scalar<TScalar, Pos.second, Commit>(value);
         else
-            *reinterpret_cast<TScalar*>(extras() + Pos.second) = value;
+            astcore->store_extra(extras_offset(), Pos.second, value);
     }
 
 public:
@@ -2471,13 +2449,11 @@ public:
     }
 
     Label(ASTCore& ast, uint32_t index)
-        : astcore{&ast},
-          inline_data{reinterpret_cast<const decltype(inline_data)&>(ast.tree[index])} {
-        mut_index() = index;
+        : astcore{&ast}, inline_data{ast.tree[index]} {
+        set_index(index);
     }
     static ASTNewNodeInfo reserve_space(concepts::is_ast auto& ast) {
-        return AST_privates::emplace_back(ast, layout_t::ExtraSpaceInts, NStrings,
-                                          layout_t::Needs8ByteAlignment);
+        return AST_privates::emplace_back(ast, layout_t::ExtraWords, NStrings);
     }
     Label(concepts::is_ast_primary auto& ast, uint32_t tag_if_needed, creation_params_t&& vals)
         : astcore{&AST_privates::core(ast)} {
@@ -2497,7 +2473,7 @@ void Label<TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>::initia
     ASTNewNodeInfo new_node_info, uint32_t tag_if_needed, creation_params_t&& vals) {
     if constexpr (TStoresTag)
         set_inline_scalar<uint32_t, layout_t::TagOffset(), false>(tag_if_needed);
-    if constexpr (layout_t::ExtraSpaceInts)
+    if constexpr (layout_t::ExtraWords)
         set_inline_scalar<uint32_t, layout_t::ExtraPtrOffset(), false>(new_node_info.extras_index);
     if constexpr (NStrings)
         set_inline_scalar<uint32_t, layout_t::StringPtrOffset(), false>(
@@ -2536,8 +2512,8 @@ void Label<TStoresTag, NPtrs, NStrings, NDoubles, NInts, NChars, NBools>::initia
             }(),
             ...);
     }(std::make_index_sequence<NDoubles + NInts + NChars + NBools>());
-    astcore->tree[new_node_info.node_index] = reinterpret_cast<ASTNodeItem&>(inline_data);
-    mut_index() = new_node_info.node_index;
+    astcore->tree[new_node_info.node_index] = inline_data;
+    set_index(new_node_info.node_index);
 }
 
 template <concepts::is_label TLabel>
@@ -2714,7 +2690,7 @@ inline std::optional<TLabel> AST<TAnnotations...>::checked_get(NodePtr<TLs...> p
     else {
         uint32_t index = detail::NodePtr_privates::Index(ptr);
         static constexpr int NeedTag = detail::pack_find_v<TLabel, TLs...>;
-        if (NeedTag != -1 && (int)core.tree[index].info == NeedTag)
+        if (NeedTag != -1 && (int)core.tree[index].info() == NeedTag)
             return {detail::AnyAstNode_privates::create_label<TLabel>(core, index)};
         else
             return {};
@@ -2791,7 +2767,7 @@ inline std::optional<TLabel> ASTRef<TAnnotations...>::checked_get(NodePtr<TLs...
     else {
         uint32_t index = detail::NodePtr_privates::Index(ptr);
         static constexpr int NeedTag = detail::pack_find_v<TLabel, TLs...>;
-        if (NeedTag != -1 && (int)(core->tree)[index].info == NeedTag)
+        if (NeedTag != -1 && (int)(core->tree)[index].info() == NeedTag)
             return {detail::AnyAstNode_privates::create_label<TLabel>(*core, index)};
         else
             return {};

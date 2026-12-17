@@ -35,3 +35,11 @@ if (NOT ${CMAKE_BUILD_TYPE} STREQUAL "DevSetup")
     target_precompile_headers(main PRIVATE astlib.hpp ast.hpp)
 endif()
 target_link_libraries(main PRIVATE lang_options)
+
+include(CTest)
+if (BUILD_TESTING)
+    add_executable(astlib-storage-test astlib-storage-test.cpp single-vector-memory-resource.cpp
+                   astlib-debug.cpp)
+    target_link_libraries(astlib-storage-test PRIVATE lang_options)
+    add_test(NAME astlib-storage COMMAND astlib-storage-test)
+endif()
