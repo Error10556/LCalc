@@ -899,7 +899,31 @@ struct CustomMemoryResources {
     std::pmr::memory_resource* annotations_memory{std::pmr::get_default_resource()};
 };
 
-// TODO single_memory_resource
+class SingleVectorMemoryResource final : public std::pmr::memory_resource {
+public:
+    SingleVectorMemoryResource(
+        void* buffer, std::size_t size,
+        std::pmr::memory_resource* upstream = std::pmr::get_default_resource()) noexcept;
+    SingleVectorMemoryResource(const SingleVectorMemoryResource&) = delete;
+    SingleVectorMemoryResource& operator=(const SingleVectorMemoryResource&) = delete;
+
+private:
+    void* try_alloc_front(std::size_t length, std::size_t alignment) noexcept;
+    void* try_alloc_back(std::size_t length, std::size_t alignment) noexcept;
+
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override;
+    void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) noexcept override;
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override;
+
+    std::byte* m_buffer;
+    std::size_t m_size;
+    std::pmr::memory_resource* m_upstream;
+
+    void* m_front = nullptr;
+    void* m_back = nullptr;
+    std::size_t m_front_end = 0;
+    std::size_t m_back_begin;
+};
 
 }  // namespace pmr
 
