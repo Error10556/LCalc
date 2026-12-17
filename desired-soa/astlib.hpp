@@ -896,7 +896,8 @@ struct CustomMemoryResources {
     std::pmr::memory_resource* tree_memory{std::pmr::get_default_resource()};
     std::pmr::memory_resource* string_list_memory{std::pmr::get_default_resource()};
     std::pmr::memory_resource* extra_memory{std::pmr::get_default_resource()};
-    std::pmr::memory_resource* annotations_memory{std::pmr::get_default_resource()};
+    std::initializer_list<std::pmr::memory_resource*> annotations_memory{
+        std::pmr::get_default_resource()};
 };
 
 class SingleVectorMemoryResource final : public std::pmr::memory_resource {
@@ -963,16 +964,31 @@ struct ASTCore {
     std::pmr::vector<detail::ASTNodeItem> tree;
     std::pmr::vector<std::string> string_tokens;
     std::pmr::vector<uint32_t> extra;
+
     ASTCore() = default;
     explicit ASTCore(pmr::CustomMemoryResources mr)
         : tree(mr.tree_memory), string_tokens(mr.string_list_memory), extra(mr.extra_memory) {}
+
+    ASTCore(const ASTCore&) = default;
     ASTCore(const ASTCore& other, pmr::CustomMemoryResources mr)
         : tree(other.tree, mr.tree_memory),
           string_tokens(other.string_tokens, mr.string_list_memory),
           extra(other.extra, mr.extra_memory) {}
+
+    ASTCore(ASTCore&&) = default;
+    ASTCore(ASTCore&& other, pmr::CustomMemoryResources mr)
+        : tree(std::move(other.tree), mr.tree_memory),
+          string_tokens(std::move(other.string_tokens), mr.string_list_memory),
+          extra(std::move(other.extra), mr.extra_memory) {}
+
+    ASTCore& operator=(const ASTCore&) = default;
+    ASTCore& operator=(ASTCore&&) = default;
+
     ASTCore(std::pmr::vector<detail::ASTNodeItem> tree, std::pmr::vector<std::string> string_tokens,
             std::pmr::vector<uint32_t> extra)
         : tree(std::move(tree)), string_tokens(std::move(string_tokens)), extra(std::move(extra)) {}
+
+    ~ASTCore() = default;
 };
 
 struct AST_privates {
@@ -1070,34 +1086,71 @@ class AST {
     detail::ASTCore core;
     std::tuple<std::pmr::vector<TAnnotations>...> annots;
 
-    template <class... TOtherAnnots>
+    template <bool ReplaceAllocators, class... TOtherAnnots>
     static inline std::tuple<std::pmr::vector<TAnnotations>...> transform_annotations(
         std::tuple<TOtherAnnots...>&& other, uint32_t default_size,
-        std::pmr::memory_resource* default_annotations_memory);
+        std::initializer_list<std::pmr::memory_resource*> new_annotations_memory);
 
     detail::ASTNewNodeInfo emplace_back(uint32_t nextra, uint32_t nstrings, bool needs_8byte_align);
     friend detail::AST_privates;
 
 public:
-    AST() = default;
+    AST() : AST(pmr::CustomMemoryResources{}) {}
     explicit AST(pmr::CustomMemoryResources mr)
         : core(mr), annots([&]<size_t... I>(std::index_sequence<I...>) {
               using annots_t = decltype(annots);
-              return annots_t{std::tuple_element_t<I, annots_t>({mr.annotations_memory})...};
-          }(std::make_index_sequence<sizeof...(TAnnotations)>())) {}
+              const size_t n_annot_resources = mr.annotations_memory.size();
+              if (!n_annot_resources)
+                  return annots_t();
+              else
+                  return annots_t{std::tuple_element_t<I, annots_t>(
+                      {mr.annotations_memory.begin()[I % n_annot_resources]})...};
+          }(std::make_index_sequence<sizeof...(TAnnotations)>())) {
+        reserve_at_least(128);
+    }
+
+    AST(const AST& other) = default;
     AST(const AST& other, pmr::CustomMemoryResources mr)
         : core(other.core, mr), annots([&]<size_t... I>(std::index_sequence<I...>) {
               using annots_t = decltype(annots);
-              return annots_t{std::tuple_element_t<I, annots_t>(std::get<I>(other.annots),
-                                                                {mr.annotations_memory})...};
+              const size_t n_annot_resources = mr.annotations_memory.size();
+              if (!n_annot_resources)
+                  return annots_t(other.annots);
+              else
+                  return annots_t{std::tuple_element_t<I, annots_t>(
+                      std::get<I>(other.annots),
+                      {mr.annotations_memory.begin()[I % n_annot_resources]})...};
           }(std::make_index_sequence<sizeof...(TAnnotations)>())) {}
+
+    AST(AST&& other) = default;
+    AST(AST&& other, pmr::CustomMemoryResources mr)
+        : core(std::move(other.core), mr), annots([&]<size_t... I>(std::index_sequence<I...>) {
+              using annots_t = decltype(annots);
+              const size_t n_annot_resources = mr.annotations_memory.size();
+              if (!n_annot_resources)
+                  return annots_t(std::move(other.annots));
+              else
+                  return annots_t{std::tuple_element_t<I, annots_t>(
+                      std::get<I>(std::move(other.annots)),
+                      {mr.annotations_memory.begin()[I % n_annot_resources]})...};
+          }(std::make_index_sequence<sizeof...(TAnnotations)>())) {}
+
+    AST& operator=(const AST&) = default;
+    AST& operator=(AST&&) = default;
+
+    ~AST() = default;
+
     template <class... TOtherAnnots>
-    AST(AST<TOtherAnnots...>&& other, std::pmr::memory_resource* opt_annotations_memory = nullptr)
+    AST(AST<TOtherAnnots...>&& other,
+        std::initializer_list<std::pmr::memory_resource*> new_annotations_memory = {})
         : core(std::move(detail::AST_privates::core(other))),
-          annots{transform_annotations(
-              std::move(detail::AST_privates::annots_tuple(other)), core.tree.size(),
-              opt_annotations_memory ? opt_annotations_memory : std::pmr::get_default_resource())} {
-    }
+          annots{transform_annotations<false>(std::move(detail::AST_privates::annots_tuple(other)),
+                                              core.tree.size(), new_annotations_memory)} {}
+    template <class... TOtherAnnots>
+    AST(AST<TOtherAnnots...>&& other, pmr::CustomMemoryResources mr)
+        : core(std::move(detail::AST_privates::core(other)), mr),
+          annots{transform_annotations<true>(std::move(detail::AST_privates::annots_tuple(other)),
+                                             core.tree.size(), mr.annotations_memory)} {}
 
     void reserve_at_least(uint32_t count) {
         detail::reserve_at_least(core.tree, count);
@@ -1108,16 +1161,14 @@ public:
     void strings_reserve_at_least(uint32_t count) {
         detail::reserve_at_least(core.string_tokens, count);
     }
-    void extras_reserve_at_least(uint32_t count) {
-        detail::reserve_at_least(core.extra, count);
-    }
+    void extras_reserve_at_least(uint32_t count) { detail::reserve_at_least(core.extra, count); }
 
     uint32_t size() const { return core.tree.size(); }
     template <concepts::detail::default_constructible... T>
         requires(sizeof...(T) > 0)
     AST<TAnnotations..., T...> annotate(
-        std::pmr::memory_resource* opt_annotations_memory = nullptr) && {
-        return AST<TAnnotations..., T...>(std::move(*this), opt_annotations_memory);
+        std::initializer_list<std::pmr::memory_resource*> new_annotations_memory) && {
+        return AST<TAnnotations..., T...>(std::move(*this), new_annotations_memory);
     }
 
     template <class TAnnot, concepts::is_node_ptr TPtr>
@@ -1157,6 +1208,7 @@ detail::ASTNewNodeInfo AST<TAnnotations...>::emplace_back(uint32_t nextra, uint3
                                                           bool needs_8byte_align) {
     uint32_t res_index = core.tree.size();
     core.tree.emplace_back();
+    // PROBLEM: vector data is 4 byte aligned and can be reallocated.
     if (needs_8byte_align && nextra && (core.extra.size() & 1)) {
         core.extra.emplace_back();
     }
@@ -1172,10 +1224,12 @@ detail::ASTNewNodeInfo AST<TAnnotations...>::emplace_back(uint32_t nextra, uint3
 
 template <concepts::detail::default_constructible... TAnnotations>
     requires(detail::pairwise_different_v<TAnnotations...>)
-template <class... TOtherAnnots>
+template <bool ReplaceAllocators, class... TOtherAnnots>
 inline std::tuple<std::pmr::vector<TAnnotations>...> AST<TAnnotations...>::transform_annotations(
     std::tuple<TOtherAnnots...>&& other, uint32_t default_size,
-    std::pmr::memory_resource* default_annotations_memory) {
+    std::initializer_list<std::pmr::memory_resource*> new_annotations_memory) {
+    if (!new_annotations_memory.size()) new_annotations_memory = {std::pmr::get_default_resource()};
+    const size_t n_annot_resources = new_annotations_memory.size();
     using return_type = std::tuple<std::pmr::vector<TAnnotations>...>;
     static constexpr auto other_indices =
         std::integer_sequence<int, detail::pack_find_v<TAnnotations, TOtherAnnots...>...>();
@@ -1184,9 +1238,15 @@ inline std::tuple<std::pmr::vector<TAnnotations>...> AST<TAnnotations...>::trans
                std::index_sequence<MyIndices...>) -> return_type {
         return {[&]() -> std::pmr::vector<TAnnotations> {
             if constexpr (OtherIndices == -1) {
-                return std::pmr::vector<TAnnotations>(default_size, default_annotations_memory);
+                return std::pmr::vector<TAnnotations>(
+                    default_size, new_annotations_memory.begin()[MyIndices % n_annot_resources]);
             } else {
-                return std::move(std::get<OtherIndices>(other));
+                if constexpr (ReplaceAllocators)
+                    return std::pmr::vector<TAnnotations>(
+                        std::move(std::get<OtherIndices>(other)),
+                        new_annotations_memory.begin()[MyIndices % n_annot_resources]);
+                else
+                    return std::move(std::get<OtherIndices>(other));
             }
         }()...};
     }(other_indices, std::make_index_sequence<sizeof...(TAnnotations)>());

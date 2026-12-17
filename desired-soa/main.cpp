@@ -13,9 +13,16 @@
 using ast::lib::AST;
 using namespace ast::LC;
 
-std::array<char, 32 * 1024> arena_buf;
-std::pmr::monotonic_buffer_resource arena(std::begin(arena_buf), std::size(arena_buf),
-                                          std::pmr::null_memory_resource());
+std::array<char, 32 * 1024> tree_buf;
+std::array<char, 32 * 1024> stringlist_buf;
+std::array<char, 32 * 1024> annots_buf;
+ast::lib::pmr::SingleVectorMemoryResource tree_mem(std::begin(tree_buf), std::size(tree_buf),
+                                                   std::pmr::null_memory_resource());
+ast::lib::pmr::SingleVectorMemoryResource stringlist_mem(std::begin(stringlist_buf),
+                                                         std::size(stringlist_buf),
+                                                         std::pmr::null_memory_resource());
+ast::lib::pmr::SingleVectorMemoryResource annots_mem(std::begin(annots_buf), std::size(annots_buf),
+                                                     std::pmr::null_memory_resource());
 
 /*
 
@@ -29,8 +36,10 @@ FILE:
 
 std::pair<AST<>, Program> pseudo_parse() {
     using std::literals::operator""s;
-    AST<> ast(ast::lib::pmr::CustomMemoryResources{
-        .tree_memory = &arena, .string_list_memory = &arena, .annotations_memory = &arena});
+    AST<> ast(ast::lib::pmr::CustomMemoryResources{.tree_memory = &tree_mem,
+                                                   .string_list_memory = &stringlist_mem,
+                                                   .extra_memory = std::pmr::null_memory_resource(),
+                                                   .annotations_memory = {&annots_mem}});
     ast.reserve_at_least(256);
     // l a. l b. l s. l z. a b s z
     auto ppower = [&ast] {
@@ -134,14 +143,14 @@ int main() {
         astref.visit(prog) | printer;
         printer.OnNewLine().FlushWhitespace();
     }
-    auto aast = std::move(ast).annotate<TravTime>(&arena);
+    auto aast = std::move(ast).annotate<TravTime>({&annots_mem});
     {
         auto& core = ast::lib::detail::AST_privates::core(aast);
-        assert(core.tree.get_allocator().resource() == &arena);
-        assert(core.string_tokens.get_allocator().resource() == &arena);
-        assert(core.extra.get_allocator().resource() == std::pmr::get_default_resource());
+        assert(core.tree.get_allocator().resource() == &tree_mem);
+        assert(core.string_tokens.get_allocator().resource() == &stringlist_mem);
+        assert(core.extra.get_allocator().resource() == std::pmr::null_memory_resource());
         assert(ast::lib::detail::AST_privates::annots<TravTime>(aast).get_allocator().resource() ==
-               &arena);
+               &annots_mem);
     }
     traverse(aast, prog, 0);
     auto dump = ast::lib::debug::ASTDump(aast);
