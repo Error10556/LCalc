@@ -62,17 +62,34 @@ class AST<TAnnotations...>
 │     A copy-constructed AST uses the default memory resource: std::pmr::get_default_resource(),
 │     which uses ::new and ::delete/::delete[] unless configured otherwise.
 │
+├── AST(const AST&, ast::lib::pmr::CustomMemoryResources mr)
+│     Copies the given AST but uses the provided memory resources to allocate the copied data.
+│
+├── AST(AST&&) = default
+│     A move-constructed AST uses the same memory resources as the moved-from data structure.
+│
+├── AST(AST&&, pmr::CustomMemoryResources mr)
+│     Moves the data into new memory resources.
+│
 ├── AST(const AST& other, ast::lib::pmr::CustomMemoryResources mr)
 │     Copies the other AST data structure verbatim,
 │     allocating the copied data in the specified memory resources.
 │
-├── AST(AST<TOtherAnnots...>&& rvalue_old_tree)
-├── AST(AST<TOtherAnnots...>&& rvalue_old_tree, std::pmr::memory_resource* annotations_memory)
+├── AST& operator=(const AST&) = default
+├── AST& operator=(AST&&) = default
+│     Assignment does not replace allocators!
+│
+├── AST(AST<TOtherAnnots...>&& rvalue_old_tree)                                           (1)
+├── AST(AST<TOtherAnnots...>&& rvalue_old_tree,
+│       std::initializer_list<std::pmr::memory_resource*> annotations_memory)             (2)
+├── AST(AST<TOtherAnnots...>&& rvalue_old_tree, ast::lib::pmr::CustomMemoryResources mr)  (3)
 │     Changes the annotation list: default-constructs new annotations and keeps existing ones.
 │     The old AST data structure must be discarded after the call.
-│     Preserves custom allocators used in all internal structures
-│     (including vectors of kept annotations),
-│     but uses the specified memory resource for the new ones.
+│     In (1, 2): preserves custom allocators used in all internal structures
+│                (including vectors of kept annotations),
+│                but uses the specified memory resources for the new ones.
+│                See CustomMemoryResources::annotations_memory for allocator assignment rules.
+│     In (3):    moves all the data into given memory resources and uses them for new annotations.
 │     The default is std::pmr::get_default_resource(),
 │     which uses ::new and ::delete/::delete[] unless configured otherwise.
 │
@@ -91,12 +108,15 @@ class AST<TAnnotations...>
 │     Token values do not count as nodes.
 │
 ├── AST<TAnnotations..., TMore...> annotate<TMore...>() &&
-├── AST<TAnnotations..., TMore...> annotate<TMore...>(std::pmr::memory_resource* memory) &&
+├── AST<TAnnotations..., TMore...> annotate<TMore...>(
+│       std::initializer_list<std::pmr::memory_resource*> new_annotations_memory) &&
 │     Adds more annotations, returns a new tree with all existing and additional annotations.
 │     Annotation objects are default-constructed for each node. Must be called on an rvalue.
-│     Uses the specified memory resource for the new annotation data.
+│     Uses the specified memory resources for new annotation data.
 │     The default is std::pmr::get_default_resource(),
 │     which uses ::new and ::delete/::delete[] unless configured otherwise.
+│     See CustomMemoryResources::annotations_memory for allocator assignment rules.
+│     Note that the indices of new annotations start from sizeof...(TAnnotations) and not 0!
 │
 ├──       TAnnot& annotation<TAnnot>(TPtr node_pointer)
 ├── const TAnnot& annotation<TAnnot>(TPtr node_pointer) const
@@ -350,8 +370,21 @@ struct CustomMemoryResources
 ├── std::pmr::memory_resource* extra_memory
 │     Used to store the vector of additional data which did not fit into standard tree nodes.
 │
-└── std::pmr::memory_resource* annotations_memory
+└── std::initializer_list<std::pmr::memory_resource*> annotations_memory
       Used to store vectors of annotation structures.
+      The i-th vector of annotations (counting from 0) uses the (i % n)-th resource.
+
+class SingleVectorMemoryResource
+│ Consumes less memory than a std::pmr::monotonic_buffer_resource if used by a **single** vector.
+│ Initially allocates the vector data at the start of the buffer.
+│ On each reallocation, alternates between the start and the end of the buffer.
+│ Using SingleVectorMemoryResource for anything other than a single vector is misuse.
+│ Falls back to the provided upstream resource if misused.
+│
+│ Remember to link with single-vector-memory-resource.cpp when using this class!
+│
+└── SingleVectorMemoryResource(void* buffer, std::size_t size,
+        std::pmr::memory_resource* upstream = std::pmr::get_default_resource()) noexcept
 
 }  // namespace ast::lib::pmr
 
