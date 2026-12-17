@@ -974,7 +974,7 @@ class ASTRef;
 
 namespace detail {
 
-struct ASTNodeItem {
+struct alignas(8) ASTNodeItem {
     uint32_t info;
     std::array<uint32_t, 3> children;
 };
