@@ -5,3 +5,5 @@
 /devsetup
 /buildprofile.txt
 /.vscode
+/lex.cpp
+/parse.cpp
