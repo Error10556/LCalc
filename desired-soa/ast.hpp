@@ -1,5 +1,6 @@
 #pragma once
-#include "astlib-define-macros.include"
+#include <type_traits>
+
 #include "astlib-loc-primitives.hpp"
 #include "astlib.hpp"
 #include "positional-token.hpp"
@@ -7,6 +8,7 @@
 #define BNFC_ASTLIB_USER_NSEXIT }
 #define BNFC_ASTLIB_USER_NSPREFIX LC::
 
+#include "astlib-define-macros.include"
 namespace ast {
 
 /*******************/
@@ -274,35 +276,22 @@ class SpecialExpr final {
 
 namespace LC {
 template <lib::concepts::is_ast_primary TAst, lib::concepts::is_location_struct Location>
-inline Expr fn_id(TAst& ast [[maybe_unused]], const Location& loc, Ident ident) {
-    auto construct = [&]<lib::concepts::is_node TNode>(auto&&... args) {
-        auto res = TNode(ast, std::forward<decltype(args)>(args)...).pointer();
-        ast.template annotation<Location>(res) = loc;
-        return res;
-    };
-    struct {
-        auto operator()(lib::concepts::is_node_ptr auto p) { return lib::deep_copy(ast, ast, p); }
-        auto operator()(lib::concepts::is_token auto& t) { return t; }
-    } clone;
+inline Expr fn_id(TAst& ast, const Location& loc, Ident ident) {
+    using namespace lib::func;
+    Construct construct(ast, loc);
+    Clone clone(ast);
     auto ident_2 = clone(ident);
-    return construct<Abstraction>(std::move(ident), construct<Variable>(std::move(ident_2)));
+    return construct(type<Abstraction>, std::move(ident),
+                     construct(type<Variable>, std::move(ident_2)));
 }
 
 template <lib::concepts::is_ast_primary TAst, lib::concepts::is_location_struct Location>
-inline Expr fn_const(TAst& ast [[maybe_unused]], Ident ident) {
-    auto construct = [&]<lib::concepts::is_node TNode>(auto&&... args) {
-        auto res = TNode(ast, std::forward<decltype(args)>(args)...).pointer();
-        ast.template annotation<Location>(res) = loc;
-        return res;
-    };
-    struct Clone {
-        TAst* ast;
-        explicit Clone(TAst& ast) : ast(&ast) {}
-        auto operator()(lib::concepts::is_node_ptr auto p) { return lib::deep_copy(ast, ast, p); }
-        auto operator()(lib::concepts::is_token auto& t) { return t; }
-    } clone;
+inline Expr fn_const(TAst& ast, const Location& loc, Ident ident) {
+    using namespace lib::func;
+    Construct construct(ast, loc);
+    Clone clone(ast);
     auto ident_2 = clone(ident);
-    return construct<Abstraction>(std::move(ident), fn_id(ast, loc, std::move(ident_2)));
+    return construct(type<Abstraction>, std::move(ident), fn_id(ast, loc, std::move(ident_2)));
 }
 }  // namespace LC
 

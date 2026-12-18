@@ -484,6 +484,43 @@ is_token<T>
 
 }  // namespace ast::lib::concepts
 
+== namespace ast::lib::func { ======================================================================
+  Function objects for when you'd normally define a capturing lambda.
+
+std::type_identity<T> type<T>
+  Helper; used to pass type tags. We recommend to use with `using namespace ast::lib::func;`.
+
+class Construct<concepts::is_ast_primary TAst, Annotations...>
+│ Creates nodes within the captured AST and immediately assigns given annotations.
+│
+├── explicit Construct(TAst& ast, Annotations... annot_values)
+      
+
+    template <concepts::is_node TNode, class... Args>
+    auto operator()(std::type_identity<TNode>, Args&&... args) const {
+        auto ptr = TNode(m_ast, std::forward<Args>(args)...).pointer();
+        [&]<size_t... I>(std::index_sequence<I...>) {
+            ([&]() { m_ast.template annotation<Annotations>(ptr) = std::get<I>(m_annot); }(), ...);
+        }(std::make_index_sequence<sizeof...(Annotations)>());
+        return ptr;
+    }
+};
+
+
+class Clone<concepts::is_ast_primary TAst, DFSOrder TOrder = DFSOrder::PreOrder, bool TMove = false>
+│ Deep-copies a node or a token value into the same AST.
+│
+├── explicit Clone(TAst& ast)
+│     The source and destination of deep-copied subtrees.
+│
+├── auto operator()(concepts::is_node_ptr auto ptr) const -> decltype(ptr)
+│     Calls deep_copy<TOrder, TMove>(ast, ast, ptr). Returns the pointer to the root of the clone.
+│
+└── auto operator()(const concepts::is_token auto& token) const
+      Returns a copy-constructed token.
+
+}  // namespace ast::lib::func
+
  */
 
 #pragma once
@@ -1695,9 +1732,7 @@ public:
 template <class T>
 struct lbnf_name<NodePtr<Array<T>>> {
 public:
-    static constexpr std::string get_name() {
-        return lbnf_name<Array<T>>::get_name();
-    }
+    static constexpr std::string get_name() { return lbnf_name<Array<T>>::get_name(); }
 };
 
 }  // namespace traits
@@ -2805,6 +2840,54 @@ inline std::pair<AST<TAnnotations...>, TPtr> ASTRef<TAnnotations...>::preorder(T
     auto res_ptr = deep_copy<DFSOrder::PreOrder, Move>(*this, res_ast, root);
     return {std::move(res_ast), res_ptr};
 }
+
+/**************/
+/* Functional */
+/**************/
+
+namespace func {
+
+template <class T>
+constexpr inline std::type_identity<T> type;
+
+template <concepts::is_ast_primary TAst, class... Annotations>
+    requires(concepts::ast_annotated_by<TAst, Annotations...> &&
+             detail::pairwise_different_v<Annotations...>)
+class Construct {
+    TAst& m_ast;
+    std::tuple<Annotations...> m_annot;
+
+public:
+    explicit Construct(TAst& ast, Annotations... annot_values)
+        : m_ast(ast), m_annot{std::move(annot_values)...} {}
+
+    template <concepts::is_node TNode, class... Args>
+    auto operator()(std::type_identity<TNode>, Args&&... args) const {
+        auto ptr = TNode(m_ast, std::forward<Args>(args)...).pointer();
+        [&]<size_t... I>(std::index_sequence<I...>) {
+            ([&]() { m_ast.template annotation<Annotations>(ptr) = std::get<I>(m_annot); }(), ...);
+        }(std::make_index_sequence<sizeof...(Annotations)>());
+        return ptr;
+    }
+};
+
+template <concepts::is_ast_primary TAst, DFSOrder TOrder = DFSOrder::PreOrder, bool TMove = false>
+class Clone {
+    TAst* m_ast;
+
+public:
+    explicit Clone(TAst& ast) : m_ast(&ast) {}
+
+    auto operator()(concepts::is_node_ptr auto ptr) const -> decltype(ptr) {
+        return deep_copy<TOrder, TMove>(*m_ast, *m_ast, ptr);
+    }
+    auto operator()(const concepts::is_token auto& token) const
+        -> std::remove_cvref_t<decltype(token)> {
+        return token;
+    }
+};
+
+}  // namespace func
 
 }  // namespace lib
 
