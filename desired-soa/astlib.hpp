@@ -494,18 +494,16 @@ class Construct<concepts::is_ast_primary TAst, Annotations...>
 │ Creates nodes within the captured AST and immediately assigns given annotations.
 │
 ├── explicit Construct(TAst& ast, Annotations... annot_values)
-      
-
-    template <concepts::is_node TNode, class... Args>
-    auto operator()(std::type_identity<TNode>, Args&&... args) const {
-        auto ptr = TNode(m_ast, std::forward<Args>(args)...).pointer();
-        [&]<size_t... I>(std::index_sequence<I...>) {
-            ([&]() { m_ast.template annotation<Annotations>(ptr) = std::get<I>(m_annot); }(), ...);
-        }(std::make_index_sequence<sizeof...(Annotations)>());
-        return ptr;
-    }
-};
-
+│     Capture the destination AST and the annotation values.
+│
+├── auto operator()(std::type_identity<TNode>, Args&&... args) const
+│     Calls the TNode constructor that creates a new node in the captured AST.
+│     Immediately assigns a copy of every captured annotation to the new node.
+│     Returns the *pointer* to the new node.
+│
+├── Annot& annotation<Annot>()
+└── const Annot& annotation<Annot>() const
+      Access a captured annotation.
 
 class Clone<concepts::is_ast_primary TAst, DFSOrder TOrder = DFSOrder::PreOrder, bool TMove = false>
 │ Deep-copies a node or a token value into the same AST.
@@ -2854,22 +2852,31 @@ template <concepts::is_ast_primary TAst, class... Annotations>
     requires(concepts::ast_annotated_by<TAst, Annotations...> &&
              detail::pairwise_different_v<Annotations...>)
 class Construct {
-    TAst& m_ast;
+    TAst* m_ast;
     std::tuple<Annotations...> m_annot;
 
 public:
     explicit Construct(TAst& ast, Annotations... annot_values)
-        : m_ast(ast), m_annot{std::move(annot_values)...} {}
+        : m_ast(&ast), m_annot{std::move(annot_values)...} {}
 
     template <concepts::is_node TNode, class... Args>
     auto operator()(std::type_identity<TNode>, Args&&... args) const {
-        auto ptr = TNode(m_ast, std::forward<Args>(args)...).pointer();
+        auto ptr = TNode(*m_ast, std::forward<Args>(args)...).pointer();
         [&]<size_t... I>(std::index_sequence<I...>) {
-            ([&]() { m_ast.template annotation<Annotations>(ptr) = std::get<I>(m_annot); }(), ...);
+            ([&]() { m_ast->template annotation<Annotations>(ptr) = std::get<I>(m_annot); }(), ...);
         }(std::make_index_sequence<sizeof...(Annotations)>());
         return ptr;
     }
+
+    template <concepts::detail::same_as_any_of<Annotations...> Annot>
+    Annot& annotation() { return std::get<Annot>(m_annot); }
+    template <concepts::detail::same_as_any_of<Annotations...> Annot>
+    const Annot& annotation() const { return std::get<Annot>(m_annot); }
 };
+
+/// TODO class ConstructAndAnnotate
+/// Same as Construct, but contains no tuple of annotation values, instead requires to specify them
+/// each time operator() is called.
 
 template <concepts::is_ast_primary TAst, DFSOrder TOrder = DFSOrder::PreOrder, bool TMove = false>
 class Clone {
