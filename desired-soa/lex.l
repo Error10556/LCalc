@@ -242,7 +242,7 @@ UTF8MULTICHAR [\xC0-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF7][\x80-
 
 namespace LC {
 
-class LCScanner {
+class Scanner {
 public:
     using parser_t = ast::LC::parser_detail::Parser;
 
@@ -252,30 +252,30 @@ private:
     static yyscan_t new_scanner();
 
 public:
-    LCScanner(FILE* file);
-    LCScanner(std::string_view str);
+    Scanner(FILE* file);
+    Scanner(std::string_view str);
     void Inject(parser_t::symbol_type tk);
     parser_t::symbol_type Lex();
-    ~LCScanner();
+    ~Scanner();
 };
 
-yyscan_t LCScanner::new_scanner() {
+yyscan_t Scanner::new_scanner() {
     yyscan_t res;
-    int err = LClex_init_extra(new Extra(), &res);
+    int err = yylex_init_extra(new Extra(), &res);
     if (err) throw std::system_error(err, std::generic_category(),
         "Cannot create scanner");
     return res;
 }
 
-LCScanner::LCScanner(FILE* file) : LCScanner(optFilename) {
-    LCrestart(file, scanner);
+Scanner::Scanner(FILE* file) : Scanner(optFilename) {
+    yyrestart(file, scanner);
 }
 
-LCScanner::LCScanner(std::string_view str, std::string* optFilename) : LCScanner(optFilename) {
-    LC_scan_bytes(str.data(), str.size(), scanner);
+Scanner::Scanner(std::string_view str, std::string* optFilename) : Scanner(optFilename) {
+    yy_scan_bytes(str.data(), str.size(), scanner);
 }
 
-Parser::symbol_type LCScanner::Lex(Parser* parser) {
+Parser::symbol_type Scanner::Lex(Parser* parser) {
     if (injected.size()) {
         Parser::symbol_type res = std::move(injected.front());
         injected.pop();
@@ -284,9 +284,9 @@ Parser::symbol_type LCScanner::Lex(Parser* parser) {
     return yylex(scanner, parser);
 }
 
-LCScanner::~LCScanner() {
-    delete LCget_extra(scanner);
-    LClex_destroy(scanner);
+Scanner::~Scanner() {
+    delete yyget_extra(scanner);
+    yylex_destroy(scanner);
 }
 
 }  // namespace LC
