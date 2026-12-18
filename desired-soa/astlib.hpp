@@ -505,6 +505,18 @@ class Construct<concepts::is_ast_primary TAst, Annotations...>
 └── const Annot& annotation<Annot>() const
       Access a captured annotation.
 
+class ConstructAndAnnotate<concepts::is_ast_primary TAst, Annotations...>
+│ Creates nodes with annotation values supplied on each call.
+│
+├── explicit ConstructAndAnnotate(TAst& ast)
+│     Capture only the destination AST. Class template argument deduction selects
+│     all its annotations in declaration order. Specify the types explicitly to
+│     select a subset or change their order.
+│
+└── auto operator()(std::type_identity<TNode>, Annotations... annot_values, Args&&... args) const
+      Constructs TNode in the AST using args, assigns annot_values to the new node
+      and returns its pointer. Other annotations retain their default values.
+
 class Clone<concepts::is_ast_primary TAst, DFSOrder TOrder = DFSOrder::PreOrder, bool TMove = false>
 │ Deep-copies a node or a token value into the same AST.
 │
@@ -2874,9 +2886,27 @@ public:
     const Annot& annotation() const { return std::get<Annot>(m_annot); }
 };
 
-/// TODO class ConstructAndAnnotate
-/// Same as Construct, but contains no tuple of annotation values, instead requires to specify them
-/// each time operator() is called.
+template <concepts::is_ast_primary TAst, class... Annotations>
+    requires(concepts::ast_annotated_by<TAst, Annotations...> &&
+             detail::pairwise_different_v<Annotations...>)
+class ConstructAndAnnotate {
+    TAst* m_ast;
+
+public:
+    explicit ConstructAndAnnotate(TAst& ast) : m_ast(&ast) {}
+
+    template <concepts::is_node TNode, class... Args>
+    auto operator()(std::type_identity<TNode>, Annotations... annot_values, Args&&... args) const {
+        // Take annotations by value before node creation can reallocate their vectors.
+        auto ptr = TNode(*m_ast, std::forward<Args>(args)...).pointer();
+        ((m_ast->template annotation<Annotations>(ptr) = std::move(annot_values)), ...);
+        return ptr;
+    }
+};
+
+template <class... Annotations>
+ConstructAndAnnotate(AST<Annotations...>&)
+    -> ConstructAndAnnotate<AST<Annotations...>, Annotations...>;
 
 template <concepts::is_ast_primary TAst, DFSOrder TOrder = DFSOrder::PreOrder, bool TMove = false>
 class Clone {
