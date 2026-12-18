@@ -1,8 +1,8 @@
 #pragma once
+#include "astlib-define-macros.include"
+#include "astlib-loc-primitives.hpp"
 #include "astlib.hpp"
 #include "positional-token.hpp"
-
-#include "astlib-define-macros.include"
 #define BNFC_ASTLIB_USER_NSENTER namespace LC {
 #define BNFC_ASTLIB_USER_NSEXIT }
 #define BNFC_ASTLIB_USER_NSPREFIX LC::
@@ -239,7 +239,7 @@ BNFC_ASTLIB_DEFINE_LABEL_TRAITS(SpecialExpr, Expr, 0, 3);
 namespace LC {
 class SpecialExpr final {
     BNFC_ASTLIB_DEFINE_LABEL(SpecialExpr, Expr, true, 2, 1, 0, 0, 0, 0, SpecialBegin SpecialBegin_,
-                Expr Expr_, SpecialEnd SpecialEnd_)
+                             Expr Expr_, SpecialEnd SpecialEnd_)
         : BNFC_ASTLIB_CONSTRUCTOR(SpecialExpr, std::move(SpecialBegin_), Expr_, SpecialEnd_);
 
     const SpecialBegin& SpecialBegin_() const;
@@ -273,17 +273,36 @@ class SpecialExpr final {
 /***************/
 
 namespace LC {
-template <lib::concepts::is_ast_primary TAst>
-inline Expr fn_id(TAst& ast [[maybe_unused]], Ident ident) {
-    auto ident_2 = ident;
-    return Abstraction(ast, std::move(ident), Variable(ast, std::move(ident_2)).pointer())
-        .pointer();
+template <lib::concepts::is_ast_primary TAst, lib::concepts::is_location_struct Location>
+inline Expr fn_id(TAst& ast [[maybe_unused]], const Location& loc, Ident ident) {
+    auto construct = [&]<lib::concepts::is_node TNode>(auto&&... args) {
+        auto res = TNode(ast, std::forward<decltype(args)>(args)...).pointer();
+        ast.template annotation<Location>(res) = loc;
+        return res;
+    };
+    struct {
+        auto operator()(lib::concepts::is_node_ptr auto p) { return lib::deep_copy(ast, ast, p); }
+        auto operator()(lib::concepts::is_token auto& t) { return t; }
+    } clone;
+    auto ident_2 = clone(ident);
+    return construct<Abstraction>(std::move(ident), construct<Variable>(std::move(ident_2)));
 }
 
-template <lib::concepts::is_ast_primary TAst>
+template <lib::concepts::is_ast_primary TAst, lib::concepts::is_location_struct Location>
 inline Expr fn_const(TAst& ast [[maybe_unused]], Ident ident) {
-    auto ident_2 = ident;
-    return Abstraction(ast, std::move(ident), fn_id(ast, std::move(ident_2))).pointer();
+    auto construct = [&]<lib::concepts::is_node TNode>(auto&&... args) {
+        auto res = TNode(ast, std::forward<decltype(args)>(args)...).pointer();
+        ast.template annotation<Location>(res) = loc;
+        return res;
+    };
+    struct Clone {
+        TAst* ast;
+        explicit Clone(TAst& ast) : ast(&ast) {}
+        auto operator()(lib::concepts::is_node_ptr auto p) { return lib::deep_copy(ast, ast, p); }
+        auto operator()(lib::concepts::is_token auto& t) { return t; }
+    } clone;
+    auto ident_2 = clone(ident);
+    return construct<Abstraction>(std::move(ident), fn_id(ast, loc, std::move(ident_2)));
 }
 }  // namespace LC
 
