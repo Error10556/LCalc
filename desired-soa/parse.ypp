@@ -139,38 +139,61 @@ bnfc_start
 
 Expr
     : /* _ */ Expr1 { $$ = std::move($1); }
-    | /* Abstraction */ KW_l IDENT DOT Expr { $$ = a::Abstraction(*astptr, std::move($2), $4).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>($@); }
+    | /* Abstraction */ KW_l IDENT DOT Expr { $$ = a::Abstraction(*astptr, std::move($2), $4).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
     | /* StringExpr */ SYM_1 STRING { $$ = a::StringExpr(*astptr, std::move($2)).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
     | /* IntegerExpr */ SYM_2 INTEGER { $$ = a::IntegerExpr(*astptr, std::move($2)).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
-    /// BEGIN TODO
-    | /* DoubleExpr */ SYM_3 DOUBLE { $$.emplace<DoubleExpr>(@$, std::move($2)); }
-    | /* CharExpr */ SYM_4 CHAR { $$.emplace<CharExpr>(@$, std::move($2)); }
-    | /* SpecialExpr */ CUSTOM_SpecialBegin Expr CUSTOM_SpecialEnd { auto pos3 = a::SpecialEnd(*astptr, std::move($3)).pointer(); astptr->annotations<YYLTYPE>(pos3) = location_cast<YYLTYPE>(@3); $$ = a::SpecialExpr(*astptr, std::move($1), $2, pos3).pointer(); astptr->annotations<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
+    | /* DoubleExpr */ SYM_3 DOUBLE { $$ = a::DoubleExpr(*astptr, $2).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
+    | /* CharExpr */ SYM_4 CHAR { $$ = a::CharExpr(*astptr, static_cast<ast::Char>($2)).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
+    | /* SpecialExpr */ CUSTOM_SpecialBegin Expr CUSTOM_SpecialEnd { auto pos3 = ast::lib::PositionalToken(*astptr, std::move($3)).pointer(); astptr->annotation<YYLTYPE>(pos3) = location_cast<YYLTYPE>(@3); $$ = a::SpecialExpr(*astptr, std::move($1), $2, pos3).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
     ;
 
 Program
-    : /* AProgram */ ListExpr { $$.emplace<AProgram>(@$, std::move($1)); }
+    : /* AProgram */ ListExpr { $$ = a::AProgram(*astptr, $1).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
     ;
 
 Expr1
-    : /* _ */ Expr2 { $$ = std::move($1); }
-    | /* Application */ Expr1 Expr2 { $$.emplace<Application>(@$, std::move($1), std::move($2)); }
+    : /* _ */ Expr2 { $$ = $1; }
+    | /* Application */ Expr1 Expr2 { $$ = a::Application(*astptr, $1, $2).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
     ;
 
 Expr2
-    : /* _ */ LPAREN Expr RPAREN { $$ = std::move($2); }
-    | /* Variable */ IDENT { $$.emplace<Variable>(@$, std::move($1)); }
-    | /* id */ KW_id LT IDENT GT { $$ = ast::LC::make_id(@$, std::move($3)); }
-    | /* const */ KW_const LT IDENT GT { $$ = ast::LC::make_const(@$, std::move($3)); }
+    : /* _ */ LPAREN Expr RPAREN { $$ = $2; }
+    | /* Variable */ IDENT { $$ = a::Variable(*astptr, std::move($1)).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
+    | /* id */ KW_id LT IDENT GT {
+        const auto first = astptr->size();
+        $$ = a::fn_id(*astptr, std::move($3));
+        auto& ranges = ast::lib::detail::AST_privates::annots<YYLTYPE>(*astptr);
+        std::fill(ranges.begin() + first, ranges.end(), location_cast<YYLTYPE>(@$));
+    }
+    | /* const */ KW_const LT IDENT GT {
+        const auto first = astptr->size();
+        $$ = a::fn_const(*astptr, std::move($3));
+        auto& ranges = ast::lib::detail::AST_privates::annots<YYLTYPE>(*astptr);
+        std::fill(ranges.begin() + first, ranges.end(), location_cast<YYLTYPE>(@$));
+    }
+    ;
+
+/* Accumulate in source order and allocate just one fixed-size AST array. */
+%nterm <std::vector<ast::LC::Expr>> ExprItems;
+ExprItems
+    : Expr { $$.push_back($1); }
+    | ExprItems SEMI Expr { $$ = std::move($1); $$.push_back($3); }
     ;
 
 ListExpr
-    : /* [] */ /* empty */ { $$.loc = @$; }
-    | /* (:[]) */ Expr { $$.push_front(std::move($1)); $$.loc = @$; }
-    | /* (:) */ Expr SEMI ListExpr { $$ = std::move($3); $$.push_front(std::move($1)); $$.loc = @$; }
+    : %empty {
+        $$ = a::ListExpr(*astptr, {}).pointer();
+        astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$);
+    }
+    | ExprItems {
+        $$ = a::ListExpr(*astptr, $1).pointer();
+        astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$);
+    }
+    | ExprItems SEMI {
+        $$ = a::ListExpr(*astptr, $1).pointer();
+        astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$);
+    }
     ;
-
-/// END TODO
 
 %%
 
