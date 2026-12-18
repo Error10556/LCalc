@@ -9,11 +9,11 @@
 namespace ast {
 
 BNFC_ASTLIB_PREDEF_LABEL(PositionalToken);
-BNFC_ASTLIB_DEFINE_CAT(PositionalTokenNode, PositionalToken);
-BNFC_ASTLIB_DEFINE_LABEL_TRAITS(PositionalToken, PositionalTokenNode, 0, 1);
+BNFC_ASTLIB_DEFINE_CAT(PositionalTokenPtr, PositionalToken);
+BNFC_ASTLIB_DEFINE_LABEL_TRAITS(PositionalToken, PositionalTokenPtr, 0, 1);
 namespace lib {
 class PositionalToken final {
-    BNFC_ASTLIB_DEFINE_LABEL(PositionalToken, PositionalTokenNode, false, 0, 1, 0, 0, 0, 0,
+    BNFC_ASTLIB_DEFINE_LABEL(PositionalToken, PositionalTokenPtr, false, 0, 1, 0, 0, 0, 0,
                              std::string s)
         : BNFC_ASTLIB_CONSTRUCTOR(PositionalToken, std::move(s));
 

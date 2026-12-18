@@ -82,8 +82,8 @@ void CharExpr::Char_(Char value) { base.template set_scalar_token<Char, 0>(value
 SpecialExpr::SpecialExpr(lib::detail::ASTCore& ast, lib::detail::ASTNewNodeInfo reserved_space,
                          SpecialBegin SpecialBegin_, Expr Expr_, SpecialEnd SpecialEnd_)
     : base(ast, reserved_space, lib::traits::type_tag_of_v<SpecialExpr>,
-           {lib::detail::NodePtr_privates::Index(Expr_), std::move(SpecialBegin_),
-            std::move(SpecialEnd_)}) {}
+           {lib::detail::NodePtr_privates::Index(Expr_),
+            lib::detail::NodePtr_privates::Index(SpecialEnd_), std::move(SpecialBegin_)}) {}
 const SpecialBegin& SpecialExpr::SpecialBegin_() const { return base.template string<0>(); }
 SpecialBegin& SpecialExpr::SpecialBegin_() { return base.template string<0>(); }
 void SpecialExpr::SpecialBegin_(const SpecialBegin& value) { base.template string<0>() = value; }
@@ -96,9 +96,11 @@ Expr SpecialExpr::Expr_() const {
 void SpecialExpr::Expr_(Expr value) {
     base.template pointer<0>(lib::detail::NodePtr_privates::Index(value));
 }
-const SpecialEnd& SpecialExpr::SpecialEnd_() const { return base.template string<1>(); }
-SpecialEnd& SpecialExpr::SpecialEnd_() { return base.template string<1>(); }
-void SpecialExpr::SpecialEnd_(const SpecialEnd& value) { base.template string<1>() = value; }
-void SpecialExpr::SpecialEnd_(SpecialEnd&& value) { base.template string<1>() = std::move(value); }
+SpecialEnd SpecialExpr::SpecialEnd_() const {
+    return lib::detail::NodePtr_privates::Create<SpecialEnd>(base.template pointer<1>());
+}
+void SpecialExpr::SpecialEnd_(SpecialEnd value) {
+    base.template pointer<1>(lib::detail::NodePtr_privates::Index(value));
+}
 
 }  // namespace ast::LC

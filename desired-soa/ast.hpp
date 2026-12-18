@@ -1,5 +1,6 @@
 #pragma once
 #include "astlib.hpp"
+#include "positional-token.hpp"
 
 #include "astlib-define-macros.include"
 #define BNFC_ASTLIB_USER_NSENTER namespace LC {
@@ -15,7 +16,7 @@ namespace ast {
 namespace LC {
 
 using SpecialBegin = String;
-using SpecialEnd = String;
+using SpecialEnd = lib::PositionalTokenPtr;
 
 }  // namespace LC
 
@@ -237,9 +238,9 @@ BNFC_ASTLIB_DEFINE_LABEL_TRAITS(SpecialExpr, Expr, 0, 3);
 
 namespace LC {
 class SpecialExpr final {
-    BNFC_ASTLIB_DEFINE_LABEL(SpecialExpr, Expr, true, 1, 2, 0, 0, 0, 0, SpecialBegin SpecialBegin_,
+    BNFC_ASTLIB_DEFINE_LABEL(SpecialExpr, Expr, true, 2, 1, 0, 0, 0, 0, SpecialBegin SpecialBegin_,
                 Expr Expr_, SpecialEnd SpecialEnd_)
-        : BNFC_ASTLIB_CONSTRUCTOR(SpecialExpr, SpecialBegin_, Expr_, SpecialEnd_);
+        : BNFC_ASTLIB_CONSTRUCTOR(SpecialExpr, std::move(SpecialBegin_), Expr_, SpecialEnd_);
 
     const SpecialBegin& SpecialBegin_() const;
     SpecialBegin& SpecialBegin_();
@@ -247,10 +248,8 @@ class SpecialExpr final {
     void SpecialBegin_(SpecialBegin&& value);
     Expr Expr_() const;
     void Expr_(Expr value);
-    const SpecialEnd& SpecialEnd_() const;
-    SpecialEnd& SpecialEnd_();
-    void SpecialEnd_(const SpecialEnd& value);
-    void SpecialEnd_(SpecialEnd&& value);
+    SpecialEnd SpecialEnd_() const;
+    void SpecialEnd_(SpecialEnd value);
 
     template <size_t I, bool StringsByRefs = false>
         requires(I < 3)
@@ -262,12 +261,8 @@ class SpecialExpr final {
                 return SpecialBegin(SpecialBegin_());
         } else if constexpr (I == 1)
             return Expr_();
-        else {
-            if constexpr (StringsByRefs)
-                return base.template string<0>();
-            else
-                return SpecialEnd(SpecialEnd_());
-        }
+        else
+            return SpecialEnd_();
     }
 };
 
