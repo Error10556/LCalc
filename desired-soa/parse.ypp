@@ -58,10 +58,10 @@
     }  // namespace LC
 }
 
-%nterm <LC::parser_detail::Program> Expr
-%nterm <LC::parser_detail::Expr> Program
-%nterm <LC::parser_detail::Expr> Expr1
-%nterm <LC::parser_detail::Expr> Expr2
+%nterm <ast::LC::Program> Expr
+%nterm <ast::LC::Expr> Program
+%nterm <ast::LC::Expr> Expr1
+%nterm <ast::LC::Expr> Expr2
 %nterm <ast::lib::NodePtr<ast::LC::ListExpr>> ListExpr
 
 %code provides {
@@ -107,7 +107,13 @@
     }
 
     }  // namespace
+
+    namespace parser_detail {
+        namespace a = ast::LC;
+    }
+
     }  // namespace LC
+
 
     #define YYLLOC_DEFAULT(Cur, Rhs, N)                               \
         do {                                                          \
@@ -133,13 +139,13 @@ bnfc_start
 
 Expr
     : /* _ */ Expr1 { $$ = std::move($1); }
-    | /* Abstraction */ KW_l IDENT DOT Expr { $$ = Abstraction(*astptr, std::move($2), $4).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>($@); }
-    /////// 
-    | /* StringExpr */ SYM_1 STRING { TODO}
-    | /* IntegerExpr */ SYM_2 INTEGER { $$.emplace<IntegerExpr>(@$, std::move($2)); }
+    | /* Abstraction */ KW_l IDENT DOT Expr { $$ = a::Abstraction(*astptr, std::move($2), $4).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>($@); }
+    | /* StringExpr */ SYM_1 STRING { $$ = a::StringExpr(*astptr, std::move($2)).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
+    | /* IntegerExpr */ SYM_2 INTEGER { $$ = a::IntegerExpr(*astptr, std::move($2)).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
+    /// BEGIN TODO
     | /* DoubleExpr */ SYM_3 DOUBLE { $$.emplace<DoubleExpr>(@$, std::move($2)); }
     | /* CharExpr */ SYM_4 CHAR { $$.emplace<CharExpr>(@$, std::move($2)); }
-    | /* SpecialExpr */ CUSTOM_SpecialBegin Expr CUSTOM_SpecialEnd { $$.emplace<SpecialExpr>(@$, std::move($1), std::move($2), SpecialEnd(@3, std::move($3))); }
+    | /* SpecialExpr */ CUSTOM_SpecialBegin Expr CUSTOM_SpecialEnd { auto pos3 = a::SpecialEnd(*astptr, std::move($3)).pointer(); astptr->annotations<YYLTYPE>(pos3) = location_cast<YYLTYPE>(@3); $$ = a::SpecialExpr(*astptr, std::move($1), $2, pos3).pointer(); astptr->annotations<YYLTYPE>($$) = location_cast<YYLTYPE>(@$); }
     ;
 
 Program
@@ -163,6 +169,8 @@ ListExpr
     | /* (:[]) */ Expr { $$.push_front(std::move($1)); $$.loc = @$; }
     | /* (:) */ Expr SEMI ListExpr { $$ = std::move($3); $$.push_front(std::move($1)); $$.loc = @$; }
     ;
+
+/// END TODO
 
 %%
 
