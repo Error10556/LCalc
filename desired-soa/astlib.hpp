@@ -1010,8 +1010,8 @@ struct alignas(8) Word8 {
 
 static_assert(sizeof(ASTNodeItem) == 16 && sizeof(Word8) == 8);
 
-constexpr size_t extra_words(size_t bytes) {
-    return bytes / sizeof(Word8) + (bytes % sizeof(Word8) != 0);
+constexpr inline size_t extra_words(size_t bytes) {
+    return (bytes + sizeof(Word8) - 1) / sizeof(Word8);
 }
 
 struct ASTNewNodeInfo {
