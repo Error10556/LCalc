@@ -32,7 +32,7 @@ struct Extra {
 
 }  // namespace LC
 
-#define YY_DECL static Parser::symbol_type LC::yylex(yyscan_t yyscanner, Parser* thisparser)
+#define YY_DECL static Parser::symbol_type yylex(yyscan_t yyscanner, Parser* thisparser)
 #define YY_USER_ACTION                           \
     {                                            \
         for (int i = 0; i < yyleng; i++)         \
