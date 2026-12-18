@@ -244,7 +244,7 @@ namespace LC {
 
 class Scanner {
 public:
-    using parser_t = ast::LC::parser_detail::Parser;
+    using parser_t = LC::parser_detail::Parser;
 
 private:
     yyscan_t scanner;

@@ -5,9 +5,9 @@
 %define api.parser.class {Parser}
 %define api.namespace {LC::parser_detail}
 %locations
-%define api.location.type {ast::lib::locations::CombinedRange}
+%define api.location.type {ast::lib::locations::TextRange}
 %parse-param {parser_detail::AST* astptr}
-%param {LCScanner* scanner}
+%param {Scanner* scanner}
 %param {Parser* thisparser}
 %parse-param {std::optional<std::variant<ParseResultVariant, syntax_error>>* result}
 %header "grammar.tab.hpp"
@@ -49,15 +49,11 @@
     namespace LC {
 
     namespace parser_detail {
-        using location_t = ast::lib::locations::TextRange;
         using ast::lib::locations::location_cast;
-        using AST = ast::lib::AST<location_t>;
-        using Program = ast::LC::Program<AST>;
-        using ListExpr = ast::LC::ListExpr<AST>;
-        using Expr = ast::LC::Expr<AST>;
+        using AST = ast::lib::AST<YYLTYPE>;
     }
 
-    using ParseResultVariant = std::pair<parser_detail::AST, std::variant<parser_detail::Program, parser_detail::Expr>>>;
+    using ParseResultVariant = std::pair<parser_detail::AST, std::variant<Program, Expr>>>;
 
     }  // namespace LC
 }
@@ -66,7 +62,7 @@
 %nterm <LC::parser_detail::Expr> Program
 %nterm <LC::parser_detail::Expr> Expr1
 %nterm <LC::parser_detail::Expr> Expr2
-%nterm <ast::lib::NodePtr<LC::parser_detail::ListExpr>> ListExpr
+%nterm <ast::lib::NodePtr<ast::LC::ListExpr>> ListExpr
 
 %code provides {
     namespace LC {
@@ -79,25 +75,25 @@
     ParseResultOrError Parse(std::string_view str);
     /* END bnfc not invoked with --no-general-parse */
 
-    std::variant<std::pair<parser_detail::AST, parser_detail::Program>, Parser::syntax_error> ParseAsProgram(FILE*);
-    std::variant<std::pair<parser_detail::AST, parser_detail::Program>, Parser::syntax_error> ParseAsProgram(std::string_view);
-    std::variant<std::pair<parser_detail::AST, parser_detail::Expr>, Parser::syntax_error> ParseAsExpr(FILE*);
-    std::variant<std::pair<parser_detail::AST, parser_detail::Expr>, Parser::syntax_error> ParseAsExpr(std::string_view);
-    std::variant<std::pair<parser_detail::AST, ast::lib::NodePtr<parser_detail::ListExpr>>, Parser::syntax_error> ParseAsListExpr(FILE*);
-    std::variant<std::pair<parser_detail::AST, ast::lib::NodePtr<parser_detail::ListExpr>>, Parser::syntax_error> ParseAsListExpr(std::string_view);
+    std::variant<std::pair<parser_detail::AST, Program>, Parser::syntax_error> ParseAsProgram(FILE*);
+    std::variant<std::pair<parser_detail::AST, Program>, Parser::syntax_error> ParseAsProgram(std::string_view);
+    std::variant<std::pair<parser_detail::AST, Expr>, Parser::syntax_error> ParseAsExpr(FILE*);
+    std::variant<std::pair<parser_detail::AST, Expr>, Parser::syntax_error> ParseAsExpr(std::string_view);
+    std::variant<std::pair<parser_detail::AST, ast::lib::NodePtr<ast::LC::ListExpr>>, Parser::syntax_error> ParseAsListExpr(FILE*);
+    std::variant<std::pair<parser_detail::AST, ast::lib::NodePtr<ast::LC::ListExpr>>, Parser::syntax_error> ParseAsListExpr(std::string_view);
 
     template <class T>
     inline auto ParseAs(FILE*) = delete;
     template <class T>
     inline auto ParseAs(std::string_view) = delete;
-    template <> inline auto ParseAs<parser_detail::Program>(FILE* f) { return ParseAsProgram(f); }
-    template <> inline auto ParseAs<parser_detail::Program>(std::string_view f) { return ParseAsProgram(f); }
-    template <> inline auto ParseAs<parser_detail::Expr>(FILE* f) { return ParseAsExpr(f); }
-    template <> inline auto ParseAs<parser_detail::Expr>(std::string_view f) { return ParseAsExpr(f); }
-    template <> inline auto ParseAs<parser_detail::ListExpr>(FILE* f) { return ParseAsListExpr(f); }
-    template <> inline auto ParseAs<parser_detail::ListExpr>(std::string_view f) { return ParseAsListExpr(f); }
-    template <> inline auto ParseAs<ast::lib::NodePtr<parser_detail::ListExpr>>(FILE* f) { return ParseAsListExpr(f); }
-    template <> inline auto ParseAs<ast::lib::NodePtr<parser_detail::ListExpr>>(std::string_view f) { return ParseAsListExpr(f); }
+    template <> inline auto ParseAs<ast::LC::Program>(FILE* f) { return ParseAsProgram(f); }
+    template <> inline auto ParseAs<ast::LC::Program>(std::string_view f) { return ParseAsProgram(f); }
+    template <> inline auto ParseAs<ast::LC::Expr>(FILE* f) { return ParseAsExpr(f); }
+    template <> inline auto ParseAs<ast::LC::Expr>(std::string_view f) { return ParseAsExpr(f); }
+    template <> inline auto ParseAs<ast::LC::ListExpr>(FILE* f) { return ParseAsListExpr(f); }
+    template <> inline auto ParseAs<ast::LC::ListExpr>(std::string_view f) { return ParseAsListExpr(f); }
+    template <> inline auto ParseAs<ast::lib::NodePtr<ast::LC::ListExpr>>(FILE* f) { return ParseAsListExpr(f); }
+    template <> inline auto ParseAs<ast::lib::NodePtr<ast::LC::ListExpr>>(std::string_view f) { return ParseAsListExpr(f); }
 
     }  // namespace LC
 }
@@ -106,7 +102,7 @@
     namespace LC {
     namespace {
 
-    Parser::symbol_type yylex(LCScanner* scanner, Parser* parser) {
+    Parser::symbol_type yylex(Scanner* scanner, Parser* parser) {
         return scanner->Lex(parser);
     }
 
@@ -137,8 +133,9 @@ bnfc_start
 
 Expr
     : /* _ */ Expr1 { $$ = std::move($1); }
-    | /* Abstraction */ KW_l IDENT DOT Expr { $$ = Abstraction(*astptr, std::move($2), $4).pointer(); astptr->annotation<location_t>($$) = location_cast<location_t>($@); }
-    | /* StringExpr */ SYM_1 STRING { $$ = ast::LC::StringExpr}
+    | /* Abstraction */ KW_l IDENT DOT Expr { $$ = Abstraction(*astptr, std::move($2), $4).pointer(); astptr->annotation<YYLTYPE>($$) = location_cast<YYLTYPE>($@); }
+    /////// 
+    | /* StringExpr */ SYM_1 STRING { TODO}
     | /* IntegerExpr */ SYM_2 INTEGER { $$.emplace<IntegerExpr>(@$, std::move($2)); }
     | /* DoubleExpr */ SYM_3 DOUBLE { $$.emplace<DoubleExpr>(@$, std::move($2)); }
     | /* CharExpr */ SYM_4 CHAR { $$.emplace<CharExpr>(@$, std::move($2)); }
@@ -174,36 +171,36 @@ namespace LC {
 using namespace parser_detail;
 using Parser::syntax_error;
 
-class LCScanner {
+class Scanner {
+public:
+    using parser_t = LC::parser_detail::Parser;
+
+private:
     yyscan_t scanner;
-    std::queue<Parser::symbol_type> injected;
+    std::queue<parser_t::symbol_type> injected;
     static yyscan_t new_scanner();
 
 public:
-    LCScanner(FILE* file);
-    LCScanner(std::string_view str);
-    void Inject(Parser::symbol_type tk);
-    Parser::symbol_type Lex();
-    ~LCScanner();
+    Scanner(FILE* file);
+    Scanner(std::string_view str);
+    void Inject(parser_t::symbol_type tk);
+    parser_t::symbol_type Lex();
+    ~Scanner();
 };
 
-void Parser::error(const location& loc, const std::string& msg) {
-    *result = {{syntax_error(loc, msg)}};
-}
-
 namespace {
-ParseResultOrError Parse(LCScanner& scanner) {
+ParseResultOrError Parse(Scanner& scanner) {
     std::optional<ParseResultOrError> res;
     parser_detail::AST ast;
     Parser parser(&ast, &scanner, &parser, &res);
     parser.parse();
     if (!res)
         return ParseResultOrError(std::in_place_type<Parser::syntax_error>,
-            ast::lib::locations::location_cast<parser_detail::location_t>(ast::lib::locations::CombinedRange()),
+            ast::lib::locations::location_cast<parser_detail::YYLTYPE>(ast::lib::locations::CombinedRange()),
             "Unknown parser error");
     return std::move(*res);
 }
-auto Parse(LCScanner& scanner, Parser::symbol_type injected) {
+auto Parse(Scanner& scanner, Parser::symbol_type injected) {
     scanner.Inject(injected);
     return Parse(scanner);
 }
@@ -222,31 +219,31 @@ std::variant<std::pair<parser_detail::AST, T>, syntax_error> ExtractConcreteResu
 
 /* BEGIN bnfc not invoked with --no-general-parse */
 ParseResultOrError Parse(FILE* file) {
-    return Parse(LCScanner(file));
+    return Parse(Scanner(file));
 }
 
 ParseResultOrError Parse(std::string_view str) {
-    return Parse(LCScanner(str));
+    return Parse(Scanner(str));
 }
 /* END bnfc not invoked with --no-general-parse */
 
 std::variant<std::pair<parser_detail::AST, parser_detail::Program>, syntax_error> ParseAsProgram(FILE* f) {
-    return ExtractConcreteResult<parser_detail::Program>(Parse(LCScanner(f), parser_detail::Parser::make_ENTRYPOINT_Program({})));
+    return ExtractConcreteResult<parser_detail::Program>(Parse(Scanner(f), parser_detail::Parser::make_ENTRYPOINT_Program({})));
 }
 std::variant<std::pair<parser_detail:AST, parser_detail::Program>, Parser::syntax_error> ParseAsProgram(std::string_view f) {
-    return ExtractConcreteResult<parser_detail::Program>(Parse(LCScanner(f), parser_detail::Parser::make_ENTRYPOINT_Program({})));
+    return ExtractConcreteResult<parser_detail::Program>(Parse(Scanner(f), parser_detail::Parser::make_ENTRYPOINT_Program({})));
 }
 std::variant<std::pair<parser_detail:AST, parser_detail::Expr>, syntax_error> ParseAsExpr(FILE* f) {
-    return ExtractConcreteResult<parser_detail::Expr>(Parse(LCScanner(f), parser_detail::Parser::make_ENTRYPOINT_Expr({})));
+    return ExtractConcreteResult<parser_detail::Expr>(Parse(Scanner(f), parser_detail::Parser::make_ENTRYPOINT_Expr({})));
 }
 std::variant<std::pair<parser_detail:AST, parser_detail::Expr>, syntax_error> ParseAsExpr(std::string_view f) {
-    return ExtractConcreteResult<parser_detail::Expr>(Parse(LCScanner(f), parser_detail::Parser::make_ENTRYPOINT_Expr({})));
+    return ExtractConcreteResult<parser_detail::Expr>(Parse(Scanner(f), parser_detail::Parser::make_ENTRYPOINT_Expr({})));
 }
 std::variant<std::pair<parser_detail:AST, ast::lib::NodePtr<parser_detail::ListExpr>>, syntax_error> ParseAsListExpr(FILE* f) {
-    return ExtractConcreteResult<ast::lib::NodePtr<parser_detail::ListExpr>>(Parse(LCScanner(f), parser_detail::Parser::make_ENTRYPOINT_ListExpr({})));
+    return ExtractConcreteResult<ast::lib::NodePtr<parser_detail::ListExpr>>(Parse(Scanner(f), parser_detail::Parser::make_ENTRYPOINT_ListExpr({})));
 }
 std::variant<std::pair<parser_detail:AST, ast::lib::NodePtr<parser_detail::ListExpr>>, syntax_error> ParseAsListExpr(std::string_view f) {
-    return ExtractConcreteResult<ast::lib::NodePtr<parser_detail::ListExpr>>(Parse(LCScanner(f), parser_detail::Parser::make_ENTRYPOINT_ListExpr({})));
+    return ExtractConcreteResult<ast::lib::NodePtr<parser_detail::ListExpr>>(Parse(Scanner(f), parser_detail::Parser::make_ENTRYPOINT_ListExpr({})));
 }
 
 }  // namespace LC
