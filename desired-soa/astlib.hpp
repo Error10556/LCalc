@@ -989,7 +989,8 @@ template <class T, size_t N>
 
 template <class T, size_t N>
     requires std::is_trivially_copyable_v<T>
-[[maybe_unused]] inline void store(std::array<std::byte, N>& bytes, size_t offset, T value) noexcept {
+[[maybe_unused]] inline void store(std::array<std::byte, N>& bytes, size_t offset,
+                                   T value) noexcept {
     static_assert(sizeof(T) <= N);
     assert(offset <= N - sizeof(T));
     std::memcpy(bytes.data() + offset, &value, sizeof(T));
@@ -1787,8 +1788,8 @@ class ArrayOfScalars {
     static_assert(sizeof(Word8) % sizeof(T) == 0);
     static constexpr size_t ShortStart = sizeof(T) == 8 ? 8 : 4;
     static constexpr size_t LongStart = 8;
-    static constexpr size_t ShortCapacity = (sizeof(ASTNodeItem) - ShortStart) / sizeof(T);
-    static constexpr size_t LongCapacity = (sizeof(ASTNodeItem) - LongStart) / sizeof(T);
+    static constexpr size_t ShortInlineCapacity = (sizeof(ASTNodeItem) - ShortStart) / sizeof(T);
+    static constexpr size_t LongInlineCapacity = (sizeof(ASTNodeItem) - LongStart) / sizeof(T);
 
 protected:
     detail::ASTCore* ast;
@@ -1800,23 +1801,27 @@ protected:
     uint32_t myindex;
 
 private:
-    static constexpr bool is_short_list(uint32_t size) { return size <= ShortCapacity; }
+    static constexpr bool is_short_list(uint32_t size) { return size <= ShortInlineCapacity; }
 
-    size_t inline_capacity() const { return is_short_list(size()) ? ShortCapacity : LongCapacity; }
+    size_t inline_capacity() const {
+        return is_short_list(size()) ? ShortInlineCapacity : LongInlineCapacity;
+    }
     size_t inline_offset(uint32_t index) const {
         return (is_short_list(size()) ? ShortStart : LongStart) + index * sizeof(T);
     }
 
     T get_by_index(uint32_t index) const {
         if (index >= inline_capacity())
-            return ast->load_extra<T>(fields.payload_index(), (index - LongCapacity) * sizeof(T));
+            return ast->load_extra<T>(fields.payload_index(),
+                                      (index - LongInlineCapacity) * sizeof(T));
         return load<T>(fields.data, inline_offset(index));
     }
 
     template <bool Commit = true>
     void set_by_index(uint32_t index, T value) {
         if (index >= inline_capacity()) {
-            ast->store_extra(fields.payload_index(), (index - LongCapacity) * sizeof(T), value);
+            ast->store_extra(fields.payload_index(), (index - LongInlineCapacity) * sizeof(T),
+                             value);
             return;
         }
         const auto offset = inline_offset(index);
@@ -1859,9 +1864,7 @@ public:
         if (index >= size()) throw std::range_error("AST List access: index out of range");
         return (*this)[index];
     }
-    ItemRefWrapper operator[](uint32_t index) {
-        return ItemRefWrapper(*this, index);
-    }
+    ItemRefWrapper operator[](uint32_t index) { return ItemRefWrapper(*this, index); }
     T at(uint32_t index) const {
         if (index >= size()) throw std::range_error("AST List access: index out of range");
         return (*this)[index];
@@ -1892,7 +1895,8 @@ public:
 
     template <concepts::is_ast_primary TAst>
     static ASTNewNodeInfo reserve_space(TAst& ast, uint32_t size) {
-        const auto words = is_short_list(size) ? 0 : extra_words((size - LongCapacity) * sizeof(T));
+        const auto words =
+            is_short_list(size) ? 0 : extra_words((size - LongInlineCapacity) * sizeof(T));
         return AST_privates::emplace_back(ast, words, 0);
     }
 
@@ -2448,11 +2452,10 @@ public:
         set_scalar<TScalar, layout_t::template ScalarPos<TScalar>(Index), Commit>(value);
     }
 
-    Label(ASTCore& ast, uint32_t index)
-        : astcore{&ast}, inline_data{ast.tree[index]} {
+    Label(ASTCore& ast, uint32_t index) : astcore{&ast}, inline_data{ast.tree[index]} {
         set_index(index);
     }
-    static ASTNewNodeInfo reserve_space(concepts::is_ast auto& ast) {
+    static ASTNewNodeInfo reserve_space(concepts::is_ast_primary auto& ast) {
         return AST_privates::emplace_back(ast, layout_t::ExtraWords, NStrings);
     }
     Label(concepts::is_ast_primary auto& ast, uint32_t tag_if_needed, creation_params_t&& vals)
